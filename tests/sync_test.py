@@ -33,7 +33,7 @@ gh = Gist()
 def device(b, ua, vp):
     m = Mock()
     ctx = b.new_context(viewport=vp, user_agent=ua, service_workers='block')
-    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true');")
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true');")
     m.attach(ctx); gh.attach(ctx)
     pg = ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -50,10 +50,12 @@ with sync_playwright() as pw:
     mB, cB, B, eB = device(b, UA_B, {'width': 820, 'height': 1180})
     PUMP.append(A)
 
-    check('S0 설정 메뉴에 기기 연동', '기기 연동' in (A.goto(URL + '#settings') or A.wait_for_timeout(400) or txt(A, '#settings-body')))
+    check('S0 연결 안 된 기기는 설정 메뉴에 예전 깃허브 연동을 숨김(#sync 주소로는 열림)', '기기 연동' not in (A.goto(URL + '#settings') or A.wait_for_timeout(400) or txt(A, '#settings-body')))
     connect(A, 'ghp_WRONG')
     check('S1 틀린 토큰 거부', '토큰' in txt(A, '#toast') and not idb(A, 'sync'), txt(A, '#toast'))
     A.fill('#sy-name', '아이폰'); A.fill('#sy-token', 'ghp_TEST'); A.click('[data-act=syconnect]'); A.wait_for_timeout(1500)
+    check('S0b 연결된 기기는 설정 메뉴에 깃허브 연동이 보임(끊을 수 있게)', '기기 연동' in (A.goto(URL + '#settings') or A.wait_for_timeout(400) or txt(A, '#settings-body')))
+    A.goto(URL + '#sync'); A.wait_for_timeout(400)
     d = gh.doc()
     check('S2 첫 기기 연결 → 비공개 Gist 생성, 이 기기가 작동', d and d['lease']['name'] == '아이폰' and '⇄작동' in strip(A) and d['data']['paper'], strip(A))
 

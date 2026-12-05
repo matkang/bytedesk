@@ -6,7 +6,7 @@ srv = serve(PORT); res = []
 IDB = "k => new Promise(r=>{const q=indexedDB.open('bytedesk');q.onsuccess=()=>{const g=q.result.transaction('kv').objectStore('kv').get(k);g.onsuccess=()=>r(g.result===undefined?null:g.result)}})"
 def check(n, ok, d=''): res.append(ok); print(('PASS ' if ok else 'FAIL ') + n + (f'  — {d}' if d else ''), flush=True)
 def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
-HOOK = """localStorage.setItem('guideSeen','1');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');
+HOOK = """localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');
 window.__osc = 0; const _c = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function () { window.__osc++; return _c.call(this); };"""
 n = lambda pg: pg.evaluate('window.__osc')
 with sync_playwright() as pw:

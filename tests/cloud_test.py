@@ -11,7 +11,7 @@ def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
     m = Mock(); ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');"); m.attach(ctx)
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');"); m.attach(ctx)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(URL); pg.wait_for_timeout(2000)
     pg.goto(URL + '#settings'); pg.wait_for_timeout(400)

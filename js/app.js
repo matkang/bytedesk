@@ -20,8 +20,9 @@ import { COINS, short, analyze, staffLines, WEATHER, merge, tpPrice, fixedSlPric
 import { createChart, fmtPrice, LINES } from './chart.js';
 import { createOfficeView } from './officeview.js';
 import { meeting } from './analysis.js';
+import { renderGuide } from './guide.js';
 
-const VERSION = '2.9.8';
+const VERSION = '3.0.0';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -156,6 +157,7 @@ async function askNotify() {
 }
 
 // ── 공통 UI ───────────────────────────────────────────────────
+// 아래쪽 알림: 몇 초 뒤 저절로 사라지고, 한 번 터치해도 바로 사라짐
 function toast(msg, bad = false, ms = 3200) {
   const t = $('#toast');
   t.textContent = msg;
@@ -163,6 +165,7 @@ function toast(msg, bad = false, ms = 3200) {
   t.hidden = false;
   clearTimeout(toast.h);
   toast.h = setTimeout(() => { t.hidden = true; }, ms);
+  if (!t.onclick) t.onclick = () => { clearTimeout(toast.h); t.hidden = true; };
 }
 
 function confirmSheet(title, lines, okText = '확인', danger = false) {
@@ -183,6 +186,64 @@ function confirmSheet(title, lines, okText = '확인', danger = false) {
       s.onclick = null;
       resolve(r ? r.dataset.r === '1' : false);
     };
+  });
+}
+
+// ── 첫 화면 · Google 로그인 ──────────────────────────────────
+const G_LOGO = '<svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+const AGREE_TXT = '코인 선물은 원금을 잃을 수 있고, 이 앱은 투자 조언이 아니며, 매매 결과는 내 책임이라는 걸 알아요';
+const agreed = () => !!store.lsGet('agreed', false);
+const agreeBox = (id) => `<label class="w-agree"><input type="checkbox" id="${id}" ${agreed() ? 'checked' : ''}><span>${AGREE_TXT}</span></label>`;
+function needAgree(box) {
+  if (agreed()) return false;
+  toast('먼저 안내를 읽고 체크해 주세요', true);
+  const a = box && box.querySelector('.w-agree');
+  if (a) { a.classList.remove('shake'); void a.offsetWidth; a.classList.add('shake'); }
+  return true;
+}
+async function startGoogle(btn) {
+  if (needAgree(btn && btn.closest('.card, .gcard'))) return;
+  store.lsSet('welcomed', true);
+  if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Google로 가는 중…'; }
+  try { await cloud.googleStart(); } catch (e) { toast(e.message, true); if (btn) btn.disabled = false; }
+}
+// 키 금고 비밀번호 이름: 이메일 계정 = 서버 로그인 비밀번호 · Google 계정 = 내가 정하는 잠금 비밀번호
+const lockName = () => (cloud.viaGoogle() ? '키 잠금 비밀번호' : '서버 로그인 비밀번호');
+const lockHint = () => (cloud.viaGoogle() ? '<p class="dim small">Google 계정은 서버 비밀번호가 없어서 <b>잠금 비밀번호를 직접 정해요</b>(8자 이상). 다른 기기에서 키를 받을 때 이 비밀번호를 넣어요. 잊으면 키를 다시 넣으면 돼요.</p>' : '');
+
+// 처음 연 사람: 앱 소개 + 위험 안내 동의 + Google로 시작 / 로그인 없이 / 예전 이메일 계정
+function welcome() {
+  if (cloud.enabled() || store.lsGet('welcomed', false)) return;
+  const w = document.createElement('div');
+  w.id = 'welcome';
+  w.className = 'gmodal';
+  w.setAttribute('role', 'dialog');
+  w.setAttribute('aria-modal', 'true');
+  w.innerHTML = `<div class="gcard wcard">
+    <img class="w-logo" src="icons/icon-192.png" alt="" width="72" height="72">
+    <h2>바이트데스크</h2>
+    <p class="w-sub">픽셀 직원 13명이 바이비트 시세를 보고 회의해서 코인 선물 매매를 도와줘요</p>
+    <ul class="w-feat">
+      <li><i>🏢</i><span><b>사무실 회의</b> — 롱·숏·관망 판정과 확신도</span></li>
+      <li><i>🧪</i><span><b>모의 투자</b> — 키 없이 실제 시세로 연습</span></li>
+      <li><i>🤖</i><span><b>오토 모드</b> — 정한 규칙대로 알아서 매매</span></li>
+      <li><i>☁</i><span><b>24시간 서버</b> — 로그인하면 폰을 꺼도 계속</span></li>
+    </ul>
+    ${agreeBox('w-agree')}
+    <button type="button" class="btn gbtn big" data-w="google">${G_LOGO}<span>Google로 시작하기</span></button>
+    <button type="button" class="btn ghost big" data-w="local">로그인 없이 이 기기에서만 써보기</button>
+    <button type="button" class="linkbtn" data-w="email">예전 이메일 계정으로 로그인</button>
+    <p class="dim small center">Google 로그인은 이메일 주소만 받아요. 로그인 없이 쓰면 기록이 이 기기에만 남아요.</p></div>`;
+  document.body.appendChild(w);
+  w.addEventListener('change', (e) => { if (e.target.id === 'w-agree') store.lsSet('agreed', e.target.checked); });
+  w.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-w]');
+    if (!b) return;
+    if (b.dataset.w === 'google') { await startGoogle(b); return; }
+    if (needAgree(w)) return;
+    store.lsSet('welcomed', true);
+    w.remove();
+    if (b.dataset.w === 'email') go('cloud');
   });
 }
 
@@ -387,7 +448,7 @@ function tradeStats(list, base, agg = null) {
 }
 
 // ── 라우팅 ────────────────────────────────────────────────────
-const SCREENS = ['settings', 'keys', 'auto', 'history', 'install', 'paper', 'sync', 'backtest', 'cloud'];
+const SCREENS = ['settings', 'keys', 'auto', 'history', 'install', 'paper', 'sync', 'backtest', 'cloud', 'guide'];
 function route() {
   const h = location.hash.replace('#', '') || ui.mode;
   const screen = SCREENS.includes(h) ? h : null;
@@ -1123,11 +1184,12 @@ const RENDER = {
   settings() {
     const el = screenBody('settings');
     el.innerHTML = `<nav class="menu">
+      <button type="button" data-go="guide"><b>📘 가이드</b><span>처음 쓰는 법 · 바이비트 API 키 만들기 · 텔레그램 · 자주 묻는 질문</span></button>
       <button type="button" data-go="paper"><b>모의 투자</b><span>${S.mode === 'paper' ? '사용 중 · ' : ''}시작 금액·초기화</span></button>
       <button type="button" data-go="keys"><b>실전 바이비트 연결</b><span>${S.key ? `연결됨 · ${esc(S.key.apiKey.slice(0, 4))}••••` : cloud.enabled() && cloud.vault() ? '연결 안 됨 · 🔑 다른 기기 키 있음' : '연결 안 됨'}</span></button>
       <button type="button" data-go="auto"><b>오토 모드·프로 모드 설정</b><span>배율·비중·익절·추가 진입·자동 손절</span></button>
-      <button type="button" data-go="cloud"><b>☁ 24시간 서버 ${cloud.enabled() ? '· 연결됨' : '· 로그인'}</b><span>${cloud.enabled() ? `${esc(cloud.email())} · ${beatText()}` : '폰·패드를 꺼도 모의 투자·오토 모드가 계속 돌아요'}</span></button>
-      <button type="button" data-go="sync"><b>기기 연동 (아이폰·아이패드)</b><span>${sync.enabled() ? `연결됨 · ${esc(sync.deviceName())} · ${sync.isLeader() ? '작동 중' : '보는 중'}` : '연결 안 됨'}</span></button>
+      <button type="button" data-go="cloud"><b>☁ 24시간 서버 ${cloud.enabled() ? '· 연결됨' : '· 로그인'}</b><span>${cloud.enabled() ? `${esc(cloud.email())} · ${beatText()}` : 'Google로 로그인하면 폰·패드를 꺼도 모의 투자·오토 모드가 계속 돌아요'}</span></button>
+      ${sync.enabled() ? `<button type="button" data-go="sync"><b>깃허브 기기 연동 (예전 방식)</b><span>연결됨 · ${esc(sync.deviceName())} · ${sync.isLeader() ? '작동 중' : '보는 중'} · 24시간 서버 로그인으로 바꾸는 걸 추천해요</span></button>` : ''}
       <button type="button" data-go="backtest"><b>백테스트</b><span>지금 오토 설정을 과거 차트(최대 2년)에 돌려 보기</span></button>
       <button type="button" data-go="history"><b>매매 기록</b><span>종료된 매매 손익·앱 기록</span></button>
       <button type="button" data-act="sfx"><b>효과음 ${sfx.settings().on ? '켜짐' : '꺼짐'}</b><span>회의 말소리·판정·진입·익절/손절 소리 · 크기 ${Math.round(sfx.settings().vol * 100)}% · 누르면 ${sfx.settings().on ? '크기 바꾸기/끄기' : '켜기'}</span></button>
@@ -1168,20 +1230,23 @@ const RENDER = {
     const el = screenBody('keys');
     const cl = cloud.enabled();
     const vb = cl ? cloud.vault() : null;
-    const pwField = (id, label = '서버 로그인 비밀번호') => `<label class="lbl" for="${id}">${label}</label><input id="${id}" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false">`;
+    const pwField = (id, label = lockName()) => `<label class="lbl" for="${id}">${label}</label><input id="${id}" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false">`;
+    // Google 계정은 잠금 비밀번호를 새로 정하는 거라 오타가 나면 다른 기기에서 못 풂 → 한 번 더 받음
+    const pwNew = (id) => `${pwField(id)}${cloud.viaGoogle() ? `<label class="lbl" for="${id}2">${lockName()} 한 번 더</label><input id="${id}2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">` : ''}`;
+    const pwSame = (id) => !cloud.viaGoogle() || ($(`#${id}`).value === ($(`#${id}2`) ? $(`#${id}2`).value : ''));
     // 다른 기기와 연동 카드
     let syncCard = '';
     if (!cl) syncCard = '<section class="card"><div class="card-h"><b>🔑 다른 기기와 연동</b></div><p class="dim small">설정 → 24시간 서버에 로그인하면, 한 기기에서 넣은 실전 키를 폰·패드에서 비밀번호만으로 받아 쓸 수 있어요.</p></section>';
     else if (S.key && vb && vb.hint === kv.hintOf(S.key.apiKey)) {
       syncCard = `<section class="card"><div class="card-h"><b>🔑 다른 기기와 연동</b><span class="tag">연동됨</span></div>
-        <p class="dim small">이 키(${esc(vb.hint)})가 서버 로그인 비밀번호로 잠겨 서버에 올라가 있어요(${new Date(vb.at).toLocaleDateString('ko-KR')}). 다른 기기에서 설정 → 실전 바이비트 연결 → 비밀번호만 넣으면 연결돼요.</p>
+        <p class="dim small">이 키(${esc(vb.hint)})가 ${lockName()}로 잠겨 서버에 올라가 있어요(${new Date(vb.at).toLocaleDateString('ko-KR')}). 다른 기기에서 설정 → 실전 바이비트 연결 → 비밀번호만 넣으면 연결돼요.</p>
         <button type="button" class="btn danger" data-act="vdel">서버에서 지우기</button></section>`;
     } else if (S.key) {
       syncCard = `<section class="card"><div class="card-h"><b>🔑 다른 기기와 연동</b></div>
-        <p class="dim small">이 기기는 비밀 키를 꺼낼 수 없게 저장해서, 연동하려면 <b>API Secret을 한 번만 더</b> 넣어야 해요. 서버 로그인 비밀번호로 이 기기에서 잠근 뒤 암호문만 올려요 — 서버도 내용을 못 봐요.</p>
+        <p class="dim small">이 기기는 비밀 키를 꺼낼 수 없게 저장해서, 연동하려면 <b>API Secret을 한 번만 더</b> 넣어야 해요. ${lockName()}로 이 기기에서 잠근 뒤 암호문만 올려요 — 서버도 내용을 못 봐요.</p>${lockHint()}
         ${vb ? `<p class="dim small">⚠ 서버에 다른 키(${esc(vb.hint)})가 있어요. 연동하면 이 키로 바뀌어요.</p>` : ''}
         <label class="lbl" for="vs">API Secret</label><input id="vs" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-        ${pwField('vp')}
+        ${pwNew('vp')}
         <button type="button" class="btn primary" data-act="vup">다른 기기와 연동하기</button></section>`;
     }
     // ☁ 24시간 서버 실전(서버가 풀 수 있게 맡김)
@@ -1203,7 +1268,7 @@ const RENDER = {
           <p class="dim small">실전 키를 서버에 맡기면 앱을 꺼도 서버가 실전 오토를 돌리고 실전 알림을 보내요. 지금처럼 비밀번호로 잠근 금고와 달리 <b>서버가 풀 수 있게</b> 보관돼요.</p>
           <p class="dim small"><b>위험</b>: Supabase 계정·관리 키가 새면 이 키로 주문이 나갈 수 있어요(출금은 막혀 있어도 이상한 매매로 손해를 볼 수 있음). IP 제한을 못 걸어요(키는 3개월마다 만료). 사람이 안 볼 때도 주문이 나가요.</p>
           <p class="dim small"><b>안전장치</b></p>${SAFE}
-          ${vb ? '<label class="lbl" for="srvpw">서버 로그인 비밀번호(연동된 키를 풀어서 맡김)</label><input id="srvpw" type="password" autocomplete="current-password">' : '<label class="lbl" for="srvsec">API Secret(한 번 더)</label><input id="srvsec" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">'}
+          ${vb ? `<label class="lbl" for="srvpw">${lockName()}(연동된 키를 풀어서 맡김)</label><input id="srvpw" type="password" autocomplete="current-password">` : '<label class="lbl" for="srvsec">API Secret(한 번 더)</label><input id="srvsec" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">'}
           <button type="button" class="btn primary" data-act="srvput">서버에 맡기고 24시간 켜기</button></section>`;
       }
     }
@@ -1213,10 +1278,10 @@ const RENDER = {
       if (act === 'srvput') {
         let apiKey; let secret;
         try {
-          if ($('#srvpw')) { const pw = $('#srvpw').value; if (!pw) { toast('서버 로그인 비밀번호를 넣어주세요', true); return true; } const d = await kv.unseal(pw, cloud.vault()); apiKey = d.apiKey; secret = d.secret; }
+          if ($('#srvpw')) { const pw = $('#srvpw').value; if (!pw) { toast(`${lockName()}를 넣어주세요`, true); return true; } const d = await kv.unseal(pw, cloud.vault()); apiKey = d.apiKey; secret = d.secret; }
           else { secret = $('#srvsec').value; apiKey = S.key && S.key.apiKey; if (!secret || !apiKey) { toast('API Secret을 넣어주세요', true); return true; } }
         } catch (err) { toast(err.message, true); return true; }
-        if (!(await confirmSheet('실전 키를 서버에 맡길까요?', ['서버가 이 키로 24시간 실전 주문을 낼 수 있게 돼요.', 'Supabase 계정이나 관리 키가 새면 이 키도 위험해져요.', '안전장치: 5개 코인만 · 레버리지 30배까지 · 한 번 증거금 잔고 50%까지 · 하루 손실 50%면 멈춤 · 텔레그램 /stop', '언제든 "서버에서 키 지우기"로 되돌릴 수 있어요.'], '맡기기', true))) return true;
+        if (!(await confirmSheet('실전 키를 서버에 맡길까요?', ['서버가 이 키로 24시간 실전 주문을 낼 수 있게 돼요.', '서버가 풀 수 있게 보관하는 거라 서버 관리자도 기술적으로 이 키를 쓸 수 있는 상태가 돼요(출금 권한은 막혀 있어요). Supabase 계정이나 관리 키가 새면 이 키도 위험해져요.', '매매 결과(손실 포함)는 내 책임이에요.', '안전장치: 5개 코인만 · 레버리지 30배까지 · 한 번 증거금 잔고 50%까지 · 하루 손실 50%면 멈춤 · 텔레그램 /stop', '언제든 "서버에서 키 지우기"로 되돌릴 수 있어요.'], '맡기기', true))) return true;
         let ok = false;
         await guard(async () => {
           await cloud.command([{ op: 'liveKeyPut', apiKey, secret }]);
@@ -1258,6 +1323,7 @@ const RENDER = {
         if (b.dataset.act === 'vup') {
           const sec = $('#vs').value; const pw = $('#vp').value;
           if (!sec || !pw) { toast('API Secret과 비밀번호를 넣어주세요', true); return; }
+          if (!pwSame('vp')) { toast(`${lockName()} 두 칸이 서로 달라요`, true); return; }
           let ok = false;
           await guard(async () => {
             const key2 = await bybit.connectKey(k.apiKey, sec, k.env || 'live'); // 이 Secret이 이 키와 맞는지 바이비트로 확인
@@ -1267,6 +1333,7 @@ const RENDER = {
           }, '다른 기기와 연동했어요');
           const vs = $('#vs'); if (vs) vs.value = '';
           const vp = $('#vp'); if (vp) vp.value = '';
+          const vp2 = $('#vp2'); if (vp2) vp2.value = '';
           if (ok) RENDER.keys();
         } else if (b.dataset.act === 'vdel') {
           if (await confirmSheet('서버에서 지울까요?', ['서버에 올린 잠긴 키를 지워요. 이미 받아 둔 기기는 그대로 연결돼 있어요.'], '지우기', true)) {
@@ -1288,7 +1355,7 @@ const RENDER = {
       return;
     }
     const fromVault = vb ? `<section class="card guide"><div class="card-h"><b>🔑 다른 기기에서 올린 키가 있어요</b><span class="tag">${esc(vb.hint)}</span></div>
-        <p class="dim small">${new Date(vb.at).toLocaleDateString('ko-KR')}에 올린 키예요. 서버 로그인 비밀번호(${esc(cloud.email() || '')})를 넣으면 이 기기에서 풀어서 바로 연결해요.</p>
+        <p class="dim small">${new Date(vb.at).toLocaleDateString('ko-KR')}에 올린 키예요. ${cloud.viaGoogle() ? '키를 올릴 때 정한 <b>잠금 비밀번호</b>(이메일 계정으로 올렸다면 그 서버 로그인 비밀번호)' : `서버 로그인 비밀번호(${esc(cloud.email() || '')})`}를 넣으면 이 기기에서 풀어서 바로 연결해요.</p>
         ${pwField('gp')}
         <button type="button" class="btn primary big" data-act="vget">비밀번호로 받아서 연결</button></section>` : '';
     el.innerHTML = `${fromVault}${srvCard}<section class="card">
@@ -1296,19 +1363,17 @@ const RENDER = {
       <p class="dim">실전 매매용이에요. 모의 투자는 키 없이 위쪽 <b>모의</b> 버튼으로 바로 할 수 있어요.</p>
       <label class="lbl" for="ak">API Key</label><input id="ak" autocomplete="off" autocapitalize="off" spellcheck="false">
       <label class="lbl" for="as">API Secret</label><input id="as" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-      ${cl ? `<label class="field sw"><span>다른 기기와 연동(폰·패드에서 비밀번호로 받기)</span><input type="checkbox" id="async" checked></label><div id="aspw">${pwField('ap')}</div>` : ''}
+      ${cl ? `<label class="field sw"><span>다른 기기와 연동(폰·패드에서 비밀번호로 받기)</span><input type="checkbox" id="async" checked></label><div id="aspw">${pwNew('ap')}${lockHint()}</div>` : ''}
       <button type="button" class="btn primary big" data-act="connect">실전 계정 연결하기</button>
     </section>
     <section class="card guide">
       <div class="card-h"><b>키 만드는 법</b></div>
       <ol>
-        <li>바이비트 앱/웹 → 프로필 → <b>API</b> → <b>새 키 만들기</b> → <b>시스템 생성 API 키</b>.</li>
-        <li>사용 방식: <b>API 거래</b>, 권한: <b>읽기·쓰기</b>.</li>
-        <li><b>계약(Contract)</b> → 주문·포지션에 체크. <b>통합거래계좌(UTA)</b>도 켜세요.</li>
-        <li><b>출금(Withdrawal)</b>·자산 이체 권한은 끄세요. 출금 권한이 켜진 키는 이 앱이 받지 않아요.</li>
-        <li>IP 제한은 <b>없음</b>으로 두세요(휴대폰은 IP가 계속 바뀌어요). 이 경우 키는 3개월 뒤 만료돼요.</li>
-        <li>단방향(One-Way) 포지션 모드에서 동작해요.</li>
+        <li>바이비트 웹 → 프로필 → <b>API</b> → <b>새 키 만들기</b> → <b>시스템 생성 API 키</b>.</li>
+        <li>용도 <b>API 거래</b> · 권한 <b>읽기·쓰기</b> · IP 제한 <b>없음</b>(3개월 뒤 만료).</li>
+        <li><b>계약(Contract)</b> → 주문·포지션에만 체크. <b>출금</b> 권한은 끄기(켜진 키는 안 받아요).</li>
       </ol>
+      <button type="button" class="btn primary" data-guide="api">📘 그림으로 자세히 보기</button>
     </section>`;
     const sw = $('#async');
     if (sw) sw.onchange = () => { $('#aspw').hidden = !sw.checked; };
@@ -1324,7 +1389,7 @@ const RENDER = {
       if (!(await store.durable())) { toast('이 브라우저는 저장소가 막혀 있어요(사생활 보호 모드?)', true); return; }
       if (b.dataset.act === 'vget') {
         const pw = $('#gp').value;
-        if (!pw) { toast('서버 로그인 비밀번호를 넣어주세요', true); return; }
+        if (!pw) { toast(`${lockName()}를 넣어주세요`, true); return; }
         let key = null;
         b.disabled = true;
         await guard(async () => {
@@ -1343,7 +1408,8 @@ const RENDER = {
       const as = $('#as').value;
       const wantSync = sw && sw.checked;
       const pw = wantSync ? $('#ap').value : '';
-      if (wantSync && !pw) { toast('다른 기기와 연동하려면 서버 로그인 비밀번호를 넣어주세요(연동 안 하려면 끄기)', true); return; }
+      if (wantSync && !pw) { toast(`다른 기기와 연동하려면 ${lockName()}를 넣어주세요(연동 안 하려면 끄기)`, true); return; }
+      if (wantSync && !pwSame('ap')) { toast(`${lockName()} 두 칸이 서로 달라요`, true); return; }
       if (wantSync) { try { await cloud.checkPassword(pw); } catch (err) { toast(err.message, true); return; } }
       let key = null;
       await guard(async () => {
@@ -1355,7 +1421,7 @@ const RENDER = {
       }
       if (!key) return;
       $('#as').value = '';
-      if ($('#ap')) $('#ap').value = '';
+      if ($('#ap')) $('#ap').value = ''; if ($('#ap2')) $('#ap2').value = '';
       await afterConnect(key);
     };
   },
@@ -1593,47 +1659,80 @@ const RENDER = {
     const el = screenBody('cloud');
     if (!cloud.enabled()) {
       el.innerHTML = `<section class="card guide"><div class="card-h"><b>☁ 24시간 서버</b></div>
-        <p class="dim">로그인하면 서버(Supabase, 서울)가 1분마다 <b>모의 투자의 익절·손절·청산</b>을 확인하고 <b>오토 모드</b>를 돌려요. 폰과 패드를 다 꺼도 계속돼요. 아이폰·아이패드에서 같은 계정으로 로그인하면 같은 화면을 봐요.</p>
-        <p class="dim small">실전(바이비트 키)은 아직 이 기기에서만 돌아요 — 키는 서버로 보내지 않아요.</p>
+        <p class="dim">로그인하면 서버(Supabase, 서울)가 1분마다 <b>모의 투자의 익절·손절·청산</b>과 <b>오토 모드</b>를 대신 돌려요. 폰과 패드를 다 꺼도 계속되고, 같은 계정이면 어느 기기에서나 같은 화면이에요.</p>
+        ${agreeBox('cl-agree')}
+        <button type="button" class="btn gbtn big" data-act="clgoogle">${G_LOGO}<span>Google로 로그인</span></button>
+        <p class="dim small">처음 로그인한 기기의 모의 계좌·설정·기록이 서버로 올라가요. 그다음 기기는 서버 걸 받아와요. 무료 서버라 최대 20명까지 받아요.</p>
+        <button type="button" class="btn ghost" data-guide="server">📘 24시간 서버 자세히</button></section>
+        <details class="card" id="cl-mail"><summary><b>예전 이메일 계정으로 로그인</b></summary>
         <label class="field col"><span>이메일</span><input id="cl-email" class="sy-in" type="email" autocomplete="username" autocapitalize="off" value="${esc(store.lsGet('cloudEmail', ''))}"></label>
-        <label class="field col"><span>비밀번호 (8자 이상)</span><input id="cl-pw" class="sy-in" type="password" autocomplete="current-password"></label>
-        <div class="row2"><button type="button" class="btn ghost" data-act="clsignup">계정 만들기(처음 한 번)</button><button type="button" class="btn primary" data-act="cllogin">로그인</button></div>
-        <p class="dim small">이 서버는 형 한 사람만 쓰게 잠겨 있어요(계정은 하나만 만들 수 있어요). 처음 로그인한 기기의 모의 계좌·설정·기록이 서버로 올라가요. 그다음 기기는 서버 걸 받아와요.</p></section>`;
+        <label class="field col"><span>비밀번호</span><input id="cl-pw" class="sy-in" type="password" autocomplete="current-password"></label>
+        <button type="button" class="btn primary" data-act="cllogin">로그인</button>
+        <p class="dim small">새 계정은 Google로만 만들 수 있어요. 같은 이메일의 Google 계정으로 로그인하면 이 계정에 그대로 이어져요.</p></details>`;
     } else {
       const b = cloud.info.beat;
       el.innerHTML = `<section class="card"><div class="card-h"><b>☁ 24시간 서버</b><span class="tag">연결됨</span></div>
-        <p>${esc(cloud.email())}</p>
+        <p>${esc(cloud.email())} <span class="tag">${cloud.viaGoogle() ? 'Google' : '이메일'}</span></p>
         <p class="dim" id="cl-beat">${beatText()}${b && b.ms ? ` · 처리 ${(b.ms / 1000).toFixed(1)}초` : ''}${cloud.info.err ? ` · ⚠ ${esc(cloud.info.err)}` : ''}</p>
         <ul class="dim tight"><li>모의 투자: 주문·익절·손절·청산·오토 모드를 서버가 처리해요(1분마다 확인 — 익절·손절은 최대 1분 늦게 잡힐 수 있어요).</li>
         <li>이 기기는 4초마다 서버 결과를 받아 보여줘요. 주문·설정·오토 켜기/끄기는 서버로 보내요.</li>
-        <li>실전: 바이비트 키가 이 기기에만 있어서 실전 오토는 지금처럼 이 기기에서 돌아요.</li>
-        <li>깃허브 기기 연동은 서버 연결 중엔 쉬어요(서버가 대신 맞춰줘요).</li></ul>
-        <button type="button" class="btn danger" data-act="cllogout">로그아웃</button></section>${tgCard()}`;
+        <li>실전: 설정 → 실전 바이비트 연결에서 키를 <b>서버에 맡기면</b> 서버가 24시간, 안 맡기면 앱이 켜져 있는 이 기기가 실전 오토를 돌려요.</li></ul>
+        <button type="button" class="btn danger" data-act="cllogout">로그아웃</button></section>${tgCard()}
+        <section class="card"><div class="card-h"><b>계정 삭제</b></div>
+        <p class="dim small">서버에 있는 내 모의 계좌·거래 기록·텔레그램 설정·맡긴 실전 키를 모두 지우고 계정을 없애요. 되돌릴 수 없어요. 바이비트 계정과 거기 열린 포지션은 그대로예요.</p>
+        <button type="button" class="btn danger" data-act="cldelete">계정 삭제</button></section>`;
       if (!tgState) tgLoad();
     }
+    el.onchange = (e) => { if (e.target.id === 'cl-agree') store.lsSet('agreed', e.target.checked); };
     el.onclick = async (e) => {
       if (await tgClick(e)) return;
       const b = e.target.closest('[data-act]');
       if (!b) return;
       const act2 = b.dataset.act;
-      if (act2 === 'cllogin' || act2 === 'clsignup') {
+      if (act2 === 'clgoogle') {
+        await startGoogle(b);
+      } else if (act2 === 'cllogin') {
         const mail = $('#cl-email').value.trim();
         const pw = $('#cl-pw').value;
         if (!mail || !pw) { toast('이메일과 비밀번호를 넣어주세요', true); return; }
         store.lsSet('cloudEmail', mail);
         b.disabled = true; b.textContent = '연결하는 중…';
         try {
-          if (act2 === 'clsignup') await cloud.signup(mail, pw); else await cloud.login(mail, pw);
+          await cloud.login(mail, pw);
           if (S.run && S.run.on && S.mode === 'paper') log('info', null, '서버 연결 — 모의 오토 모드는 이제 서버가 이어서 돌려요');
           const r = await cloud.start({ applied: onRemote, status: cloudStatus }, { firstTime: true });
           toast(r.imported ? '서버에 연결했어요 — 이 기기 데이터를 서버로 올렸어요' : '서버에 연결했어요 — 서버 데이터를 받아왔어요');
           setTimeout(() => location.reload(), 900);
-        } catch (err) { toast(err.message, true); RENDER.cloud(); }
+        } catch (err) {
+          if (err.code === 'full') cloud.logout();
+          toast(err.message, true, err.code === 'full' ? 8000 : 3200); RENDER.cloud();
+        }
       } else if (act2 === 'cllogout') {
         if (!(await confirmSheet('로그아웃', ['이 기기만 서버에서 빠져요. 서버는 계속 돌아요(오토 모드도). 이 기기엔 마지막으로 받은 데이터가 남아요.'], '로그아웃', true))) return;
         cloud.logout(); toast('로그아웃했어요');
         setTimeout(() => location.reload(), 600);
+      } else if (act2 === 'cldelete') {
+        if (!(await confirmSheet('계정을 지울까요?', ['서버의 내 모의 계좌·거래 기록·텔레그램 설정·맡긴 실전 키가 모두 지워져요.', '서버가 돌리던 오토(모의·실전)도 멈춰요. 바이비트에 열린 포지션은 걸어 둔 익절·손절대로 그대로예요.'], '다음', true))) return;
+        if (!(await confirmSheet('정말 지울까요?', ['되돌릴 수 없어요. 이 기기에는 마지막으로 받은 데이터가 남아 로그인 없이 계속 쓸 수 있어요.'], '계정 삭제', true))) return;
+        b.disabled = true; b.textContent = '지우는 중…';
+        try {
+          await cloud.deleteAccount();
+          if (S.run && S.run.on) await engine.stop('계정 삭제');
+          toast('계정을 지웠어요');
+          setTimeout(() => location.reload(), 900);
+        } catch (err) { toast(err.message, true); RENDER.cloud(); }
       }
+    };
+  },
+
+  guide() {
+    const el = screenBody('guide');
+    ui.gtab = renderGuide(el, ui.gtab || 'start');
+    el.onclick = (e) => {
+      const t = e.target.closest('[data-gtab]');
+      if (t) { ui.gtab = renderGuide(el, t.dataset.gtab); window.scrollTo(0, 0); return; }
+      const g = e.target.closest('[data-go]');
+      if (g) go(g.dataset.go);
     };
   },
 
@@ -1642,7 +1741,7 @@ const RENDER = {
     if (cloud.enabled()) { el.innerHTML = '<section class="card"><p>☁ 24시간 서버에 연결돼 있어서 깃허브 기기 연동은 쉬어요. 같은 서버 계정으로 로그인한 기기끼리 자동으로 맞춰져요.</p></section>'; el.onclick = null; return; }
     if (!sync.enabled()) {
       el.innerHTML = `<section class="card guide"><div class="card-h"><b>아이폰·아이패드 같이 보기</b></div>
-        <p class="dim">설정·모의 잔액·포지션·오토 모드·매매 기록을 형 깃허브의 <b>비공개 저장소(Gist)</b> 하나에 올려서 두 기기가 같은 걸 보게 해요. 실전 바이비트 키는 옮기지 않아요(기기마다 따로 연결).</p>
+        <p class="dim">설정·모의 잔액·포지션·오토 모드·매매 기록을 내 깃허브의 <b>비공개 저장소(Gist)</b> 하나에 올려서 두 기기가 같은 걸 보게 해요. 실전 바이비트 키는 옮기지 않아요(기기마다 따로 연결).</p>
         <ol><li><a href="https://github.com/settings/tokens/new?scopes=gist&description=bytedesk-sync" target="_blank" rel="noopener"><b>여기</b></a>를 눌러 깃허브 토큰을 만들어요. 권한은 <b>gist</b> 하나만 체크된 그대로 두고, 만료(Expiration)는 원하는 대로.</li>
         <li>맨 아래 <b>Generate token</b> → 나온 <b>ghp_…</b> 값을 복사해요.</li>
         <li>아래에 붙여넣고 연결. 다른 기기에서도 같은 토큰을 넣으면 끝.</li></ol>
@@ -2060,6 +2159,7 @@ function tgCard() {
     <li>받은 <b>토큰</b>(숫자:긴 영문)을 복사해요.</li>
     <li>BotFather가 준 <b>내 봇 링크</b>를 열고 <b>시작(Start)</b>을 누르거나 아무 말이나 보내요.</li>
     <li>아래에 토큰을 붙여넣고 연결 — 텔레그램으로 확인 메시지가 와요.</li></ol>
+    <button type="button" class="btn ghost" data-guide="tg">📘 그림으로 자세히 보기</button>
     <label class="field col"><span>봇 토큰</span><input id="tg-token" class="sy-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="123456789:AA…"></label>
     <button type="button" class="btn primary" data-act="tgon">연결하기</button></section>`;
 }
@@ -2134,8 +2234,12 @@ async function boot() {
   document.querySelectorAll('.back-btn').forEach((b) => { b.onclick = () => (history.length > 1 ? history.back() : go(ui.mode)); });
   document.querySelectorAll('.mode-btn').forEach((b) => { b.onclick = () => go(b.dataset.mode); });
   $('#settings-btn').onclick = () => go('settings');
+  document.addEventListener('click', (e) => { const g = e.target.closest('[data-guide]'); if (g) { ui.gtab = g.dataset.guide; go('guide'); } });
   window.addEventListener('hashchange', route);
 
+  // Google에서 돌아왔으면 로그인 마무리(주소의 code → 로그인). 데이터 올리기·받기는 아래 서버 연결에서
+  let gReturn = null;
+  try { gReturn = await cloud.googleReturn(); } catch (e) { gReturn = { err: e.message }; }
   if (/^#(office|trade)?$/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   await loadSaved();
   await paper.load(lastPrice, (sym, why) => {
@@ -2168,9 +2272,23 @@ async function boot() {
     }
   });
 
+  let cloudErr = null;
   if (cloud.enabled()) {
-    await cloud.start({ applied: onRemote, status: cloudStatus });
-  } else await sync.init({
+    // 처음 로그인 뒤 '이 기기 데이터 올리기/서버 데이터 받기'가 (인터넷 문제 등으로) 못 끝났으면 다음에 열 때 다시
+    const fresh = !!(gReturn && gReturn.email);
+    const first = fresh || !!store.lsGet('cloudFirst', false);
+    if (first) store.lsSet('cloudFirst', true);
+    try {
+      const r = await cloud.start({ applied: onRemote, status: cloudStatus }, { firstTime: first });
+      store.lsSet('cloudFirst', false);
+      if (first && S.run && S.run.on && S.mode === 'paper' && r.imported) log('info', null, '서버 연결 — 모의 오토 모드는 이제 서버가 이어서 돌려요');
+      if (fresh) gReturn.note = r.imported ? `${gReturn.email}로 로그인했어요 — 이 기기 데이터를 서버로 올렸어요` : `${gReturn.email}로 로그인했어요 — 서버 데이터를 받아왔어요`;
+    } catch (e) {
+      cloudErr = e;
+      if (e.code === 'full') { cloud.logout(); store.lsSet('cloudFirst', false); } // 자리가 없으면 로그인 없이(이 기기에서만) 계속
+    }
+  }
+  if (!cloud.enabled()) await sync.init({
     applied: onRemote,
     role: (lead) => { engine.setActive(lead); renderStrip(); if (!$('#panel-trade').hidden) renderAuto(); },
     status: () => {
@@ -2205,6 +2323,10 @@ async function boot() {
   installBanner();
   registerSW();
   afterUpdateNotice();
+  welcome();
+  if (cloudErr) toast(cloudErr.code === 'full' ? cloudErr.message : `서버 연결 실패 — ${cloudErr.message}`, true, 8000);
+  else if (gReturn && gReturn.err) toast(gReturn.err, true, 6000);
+  else if (gReturn && gReturn.note) { toast(gReturn.note, false, 5000); renderStrip(); }
   setTimeout(autoUpdate, 8000);
   setInterval(autoUpdate, 3 * 60e3);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(autoUpdate, 1500); });

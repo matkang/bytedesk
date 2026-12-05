@@ -1,6 +1,7 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
-// 바이트데스크 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/signup(계정 만들기) · /bd/health
-import { rest, secret, mods, modsErr, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminUsers, adminCreateUser, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades } from './core.ts';
+// 바이트데스크 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/health
+// 로그인은 Supabase Auth(Google · 예전 이메일 계정). 가입 순서로 앞의 N명(자리)만 서버를 씀 — core.ts seats()
+import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades } from './core.ts';
 import { processLive, watchLive, liveClient, tgCommands, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, MAX_LEV } from './live.ts';
 // 1분마다(pg_cron → pg_net) 불림: 모의 포지션 익절·손절·청산 감시 + 오토 모드 판단. 폰·패드가 꺼져 있어도 돈다.
 
@@ -201,30 +202,42 @@ function makeCtx(S: any, M: any) {
   return { prep, barsFor, meetingFor, officePlan };
 }
 
+// 한 번에 처리할 시간(크론 요청은 55초에 끊김): 실전 키를 맡긴 사람부터, 나머지는 매분 순서를 돌려 공평하게.
+// 시간이 모자라면 남은 사람은 다음 분에(진짜 돈이 걸린 실전이 먼저)
+const TICK_BUDGET = 42e3;
+const rotate = <T,>(a: T[], k: number) => (a.length ? [...a.slice(k % a.length), ...a.slice(0, k % a.length)] : a);
 async function tickHandler(req: Request) {
   const key = req.headers.get('x-cron-key');
   if (!key || key !== (await secret('cron'))) return json({ error: 'forbidden' }, 403);
+  const t0 = Date.now();
   const rows = await rest('/rest/v1/kv?key=in.(paper,run)&select=user_id');
-  const users = [...new Set(rows.map((r: any) => r.user_id))] as string[];
+  const seat = await seats();
+  const all = [...new Set(rows.map((r: any) => r.user_id))].filter((u) => seated(seat, u as string)) as string[];
+  const liveRows = await rest('/rest/v1/live_key?enabled=eq.true&select=user_id');
+  const liveSet = new Set(liveRows.map((r: any) => r.user_id).filter((u: string) => seated(seat, u)));
+  const slot = Math.floor(Date.now() / 60e3);
+  const users = [...rotate([...liveSet] as string[], slot), ...rotate(all.filter((u) => !liveSet.has(u)), slot)];
   const out: Record<string, unknown> = {};
   for (const uid of users) {
+    if (Date.now() - t0 > TICK_BUDGET) { out[uid] = { skipped: '시간 모자람 — 다음 분에' }; continue; }
     const r: Record<string, unknown> = {};
     try { await tgCommands(uid, await mods()); } catch (e) { r.tg = String(e && (e as Error).message || e); }
     try { r.paper = await processUser(uid); } catch (e) { r.paper = { error: String(e && (e as Error).message || e) }; }
-    try { r.live = await processLive(uid, await mods(), makeCtx); } catch (e) { r.live = { error: String(e && (e as Error).message || e) }; }
+    if (liveSet.has(uid)) { try { r.live = await processLive(uid, await mods(), makeCtx); } catch (e) { r.live = { error: String(e && (e as Error).message || e) }; } }
     out[uid] = r;
   }
-  return json({ ok: true, users: users.length, out, region: Deno.env.get('SB_REGION') || null, commit: (await mods()).commit });
+  return json({ ok: true, users: users.length, ms: Date.now() - t0, out, region: Deno.env.get('SB_REGION') || null, commit: (await mods()).commit });
 }
 
 // 15초마다(크론): 실전 포지션만 가볍게 살펴 진입·종료를 바로 텔레그램으로
 async function watchHandler(req: Request) {
   const key = req.headers.get('x-cron-key');
   if (!key || key !== (await secret('cron'))) return json({ error: 'forbidden' }, 403);
-  const rows = await rest('/rest/v1/live_key?enabled=eq.true&select=user_id');
+  const rows = (await rest('/rest/v1/live_key?enabled=eq.true&select=user_id')) as any[];
+  const seat = await seats();
   const M = await mods();
   const out: Record<string, unknown> = {};
-  for (const r of rows) {
+  for (const r of rows.filter((x) => seated(seat, x.user_id))) {
     try { out[r.user_id] = await watchLive(r.user_id, M, await liveClient(r.user_id, M)); } catch (e) { out[r.user_id] = { error: String((e as Error).message || e) }; }
   }
   return json({ ok: true, out });
@@ -246,6 +259,24 @@ async function actHandler(req: Request) {
   try { body = await req.json(); } catch { return json({ error: '잘못된 요청' }, 400); }
   const uid = user.id;
   const ops: any[] = Array.isArray(body.ops) ? body.ops : [];
+  // 계정 삭제(자리가 없어도 할 수 있음): 서버에 맡긴 실전 키부터 지워 더는 주문이 안 나가게 → 계정 지움(모든 표가 같이 지워짐)
+  if (ops.length === 1 && ops[0].op === 'deleteMe') {
+    if (ops[0].confirm !== 'DELETE') return json({ error: '확인 값이 없어요' }, 400);
+    const seat = await seats(true);
+    if (!seat.ids) return json({ error: '지금은 확인이 안 돼요 — 잠시 뒤 다시 해주세요' }, 503);
+    if (uid === seat.owner) return json({ error: '관리자 계정은 앱에서 지울 수 없어요' }, 403);
+    try {
+      await rest(`/rest/v1/live_key?user_id=eq.${uid}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+      await adminDeleteUser(uid);
+      forgetSeats();
+      return json({ ok: true, deleted: true });
+    } catch (e) { return json({ error: String((e as Error).message || e) }, 400); }
+  }
+  // 자리(인원 상한) 확인 — 자리가 없으면 서버 기능을 못 씀(앱은 이 기기에서만 쓰기로)
+  if (!(await hasSeat(uid))) {
+    const seat = await seats();
+    return json({ error: `지금은 24시간 서버 자리가 다 찼어요(최대 ${seat.cap}명) — 로그인 없이 이 기기에서 계속 쓸 수 있어요`, code: 'full' }, 403);
+  }
   try {
     // 텔레그램 · 실전 거래 기록(앱이 바이비트에서 받아 올림)
     const tgOut: Record<string, unknown> = {};
@@ -374,17 +405,9 @@ async function actHandler(req: Request) {
   }
 }
 
-// 계정 만들기(한 명만): 이메일 확인 메일 없이 바로 쓸 수 있게 서버가 만들어 줌
-
-async function signupHandler(req: Request) {
-  try {
-    const { email, password } = await req.json();
-    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: '이메일을 확인하세요' }, 400);
-    if (!password || String(password).length < 8) return json({ error: '비밀번호는 8자 이상이에요' }, 400);
-    if ((await adminUsers()).length) return json({ error: '이미 계정이 있어요 — 로그인하세요(이 서버는 한 명만 써요)' }, 403);
-    await adminCreateUser(String(email).trim().toLowerCase(), String(password));
-    return json({ ok: true });
-  } catch (e) { return json({ error: String((e as Error).message || e) }, 400); }
+// 예전 '이메일로 계정 만들기'는 닫음 — 새 사람은 앱 첫 화면의 'Google로 시작하기'로
+function signupHandler() {
+  return json({ error: '이메일로 새 계정 만들기는 닫혔어요 — 앱 첫 화면에서 "Google로 시작하기"를 눌러주세요' }, 410);
 }
 
 // 앱 모듈(상태 S·모의 계좌)은 한 프로그램 안에서 하나뿐이라, 1분 처리와 앱 명령이 동시에 돌면 서로의 상태를 덮어씀
@@ -402,10 +425,10 @@ Deno.serve(async (req) => {
   if (path.endsWith('/tick')) return serial(() => tickHandler(req));
   if (path.endsWith('/act')) return serial(() => actHandler(req));
   if (path.endsWith('/watch')) return serial(() => watchHandler(req));
-  if (path.endsWith('/signup')) return signupHandler(req);
+  if (path.endsWith('/signup')) return signupHandler();
   if (path.endsWith('/health')) {
     const tryC = new URL(req.url).searchParams.get('try'); // 진단: 다른 커밋 앱 코드를 받아 실행만 해 봄(상태는 안 바꿈)
     if (tryC && /^[0-9a-f]{40}$/.test(tryC)) { try { const R = await loadCommit(tryC); return json({ ok: true, tried: tryC, engineFns: Object.keys(R.engine).length }); } catch (e) { return json({ ok: false, tried: tryC, error: String((e as Error).message || e) }); } }
-    const { engine, commit, how } = await mods(); return json({ ok: true, commit, how, modsErr, region: Deno.env.get('SB_REGION') || null, serverTick: typeof engine.serverTick === 'function' }); }
+    const { engine, commit, how } = await mods(); return json({ ok: true, commit, how, modsErr, backup: verBackup, region: Deno.env.get('SB_REGION') || null, serverTick: typeof engine.serverTick === 'function' }); }
   return json({ error: 'not found' }, 404);
 });

@@ -14,7 +14,7 @@ def run(width):
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
         m = Mock(); ctx = b.new_context(viewport={'width': width, 'height': 900}, service_workers='block')
-        ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');"); m.attach(ctx)
+        ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');"); m.attach(ctx)
         pg = ctx.new_page()
         pg.goto(URL + 'manifest.webmanifest')
         base = {'BTCUSDT': 60000, 'ETHUSDT': 3000, 'SOLUSDT': 3000, 'XRPUSDT': 3000, 'DOGEUSDT': 3000}

@@ -9,7 +9,7 @@ def check(n, ok, d=''): ok_all.append(ok); print(('PASS ' if ok else 'FAIL ') + 
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
     m = Mock(); ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');"); m.attach(ctx)
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');"); m.attach(ctx)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(URL + 'manifest.webmanifest')
     hist = [{'symbol': 'BTCUSDT', 'side': 'long', 'lev': 20, 'entry': 100, 'avg': 100, 'exit': 101, 'qty': 1, 'pnl': (i % 3 - 1) * 10.0, 'roe': (i % 3 - 1) * 5.0, 'reason': '익절', 'openedAt': 1.79e12 + i, 'at': 1.79e12 + i * 1000, 'adds': 0} for i in range(80)]

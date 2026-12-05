@@ -1,9 +1,9 @@
 // 앱 파일만 캐시(오프라인에서도 열림). 바이비트 요청은 캐시하지 않는다.
-const VERSION = 'bd-2.9.8';
+const VERSION = 'bd-3.0.0';
 const ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest',
   './js/app.js', './js/state.js', './js/store.js', './js/bybit.js', './js/engine.js', './js/actions.js',
-  './js/strategy.js', './js/ind.js', './js/chart.js', './js/office.js', './js/officeview.js', './js/analysis.js', './js/paper.js', './js/sync.js', './js/backtest.js', './js/closewatch.js', './js/cloud.js', './js/sfx.js', './js/keyvault.js',
+  './js/strategy.js', './js/ind.js', './js/chart.js', './js/office.js', './js/officeview.js', './js/analysis.js', './js/paper.js', './js/sync.js', './js/backtest.js', './js/closewatch.js', './js/cloud.js', './js/sfx.js', './js/keyvault.js', './js/guide.js',
   './fonts/Galmuri11.woff2', './fonts/Galmuri11-Bold.woff2',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/apple-touch-icon-180.png', './icons/favicon-32.png',
 ];
@@ -27,7 +27,8 @@ self.addEventListener('fetch', (e) => {
     : new Request(e.request, { cache: 'no-cache' });
   e.respondWith(
     fetch(req).then((r) => {
-      if (r.ok) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
+      // 주소 뒤 ?…(Google 로그인에서 돌아올 때 code 등)는 저장 안 함 — 매번 새 저장본이 쌓이지 않게
+      if (r.ok && !url.search) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
       return r;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((m) => m || caches.match('./index.html'))),
   );

@@ -14,7 +14,7 @@ with sync_playwright() as pw:
         bump('1.5.1')
         b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox']) if eng=='chromium' else pw.webkit.launch()
         ctx=b.new_context(viewport={'width':390,'height':844}, service_workers='allow')
-        ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true')")
+        ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true')")
         m.attach(ctx); pg=ctx.new_page()
         pg.goto('http://127.0.0.1:8134/'); pg.wait_for_timeout(2500); pg.reload(); pg.wait_for_timeout(2000)
         pg.click('#settings-btn'); pg.wait_for_timeout(400)

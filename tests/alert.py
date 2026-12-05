@@ -13,7 +13,7 @@ def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
     m = Mock(); ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('ibClosed','true');"); m.attach(ctx)
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');"); m.attach(ctx)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(URL); pg.wait_for_timeout(2000); pg.click('[data-mode=trade]'); pg.wait_for_timeout(800)
     pg.click('[data-act=order]'); pg.wait_for_timeout(300); confirm(pg); pg.wait_for_timeout(1500)

@@ -33,7 +33,7 @@ def setup(b, settings=None, bear=False, extra_init=''):
     m = Mock()
     if bear: bearish(m, None)
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true');" + extra_init)
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true');" + extra_init)
     m.attach(ctx)
     if bear:
         ctx.route('https://api.alternative.me/**', lambda r: r.fulfill(status=200, headers={'access-control-allow-origin': '*', 'content-type': 'application/json'}, body=json.dumps({'data': [{'value': '80', 'value_classification': 'Extreme Greed'}]})))
@@ -209,7 +209,7 @@ with sync_playwright() as pw:
     # ── 9. 실전: 바이비트가 포지션을 늦게 보여줘도 진입 직후 '끝남'으로 오판 안 함 ──
     m = Mock()
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true')")
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true')")
     m.attach(ctx)
     hidden = {'until': 0}
     orig = m.handle

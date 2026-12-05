@@ -15,7 +15,7 @@ for width in [int(x) for x in sys.argv[1:]] or [360, 390]:
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
         m = Mock(); ctx = b.new_context(viewport={'width': width, 'height': 900}, service_workers='block')
-        ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');"); m.attach(ctx)
+        ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');"); m.attach(ctx)
         pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.goto(URL + 'manifest.webmanifest')
         pos = {s: {'side': 'short', 'size': 8000 / base[s], 'avg': base[s] * 1.0013, 'firstAvg': base[s], 'lev': 10, 'tp': round(base[s] * 0.9342, 6), 'sl': round(base[s] * 1.0329, 6), 'realized': 0, 'exitValue': 0, 'exitQty': 0, 'openedAt': 1.79e12, 'adds': 0, 'maxSize': 1, 'maxMargin': 800} for s in SYMS}

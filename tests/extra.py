@@ -33,7 +33,7 @@ def setup(b, settings=None, bear=False, extra_init=''):
     m = Mock()
     if bear: bearish(m, None)
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true');" + extra_init)
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true');" + extra_init)
     m.attach(ctx)
     if bear:
         ctx.route('https://api.alternative.me/**', lambda r: r.fulfill(status=200, headers={'access-control-allow-origin': '*', 'content-type': 'application/json'}, body=json.dumps({'data': [{'value': '80', 'value_classification': 'Extreme Greed'}]})))

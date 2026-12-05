@@ -8,7 +8,7 @@ const PK = 'sb_publishable_Bvs7Ce5JbiHncNAc51M6YQ_TQO5ErLy';
 const KEYS = ['settings', 'paper', 'run', 'logs', 'tags', 'meets', 'prefs'];
 const POLL = 4000;
 
-let sess = store.lsGet('cloudSess', null); // { access, refresh, exp, email }
+let sess = store.lsGet('cloudSess', null); // { access, refresh, exp, email, via: 'google' | 'email' }
 let revs = {};
 let applying = false;
 let hooks = { applied: async () => {}, status: () => {} };
@@ -28,14 +28,22 @@ async function http(path, { method = 'GET', body, auth = false, headers = {} } =
   try { j = await r.json(); } catch { /* 빈 응답 */ }
   if (!r.ok) {
     const msg = (j && (j.error_description || j.error || j.msg || j.message)) || `서버 오류 ${r.status}`;
-    if (/invalid login|invalid_grant/i.test(msg)) throw new Error('이메일이나 비밀번호가 틀렸어요');
-    throw new Error(typeof msg === 'string' ? msg : `서버 오류 ${r.status}`);
+    if (/invalid login|invalid_grant/i.test(msg) && /grant_type=password/.test(path)) throw new Error('이메일이나 비밀번호가 틀렸어요');
+    const e = new Error(typeof msg === 'string' ? msg : `서버 오류 ${r.status}`);
+    e.code = (j && j.code) || null;
+    e.status = r.status;
+    throw e;
   }
   return j;
 }
 
-function keep(t, mail) {
-  sess = { access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in || 3600) * 1000, email: mail || (sess && sess.email) || '' };
+function keep(t, mail, via) {
+  const u = t.user || {};
+  sess = {
+    access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in || 3600) * 1000,
+    email: mail || u.email || (sess && sess.email) || '',
+    via: via || (sess && sess.via) || 'email',
+  };
   store.lsSet('cloudSess', sess);
 }
 async function token() {
@@ -50,12 +58,41 @@ async function token() {
 
 export async function login(mail, pw) {
   const t = await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: String(mail).trim().toLowerCase(), password: pw } });
-  keep(t, String(mail).trim().toLowerCase());
+  keep(t, String(mail).trim().toLowerCase(), 'email');
   revs = {};
 }
-export async function signup(mail, pw) {
-  await http('/functions/v1/bd/signup', { method: 'POST', body: { email: mail, password: pw } });
-  await login(mail, pw);
+// 이메일 계정은 서버 비밀번호가 있음(키 금고를 그 비밀번호로 잠금) · Google 계정은 없음(잠금 비밀번호를 따로 정함)
+export const viaGoogle = () => !!(sess && sess.via === 'google');
+
+// ── Google 로그인(PKCE) ──
+// 이 기기에서 만든 비밀값(verifier)이 있어야 돌아온 코드를 로그인으로 바꿀 수 있어서, 주소창에 코드가 보여도 남이 못 씀
+const b64url = (u8) => { let s = ''; for (const c of u8) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+export const appUrl = () => `${location.origin}${location.pathname}`;
+export async function googleStart() {
+  const v = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const ch = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))));
+  store.lsSet('pkce', { v, at: Date.now() });
+  const q = new URLSearchParams({ provider: 'google', redirect_to: appUrl(), code_challenge: ch, code_challenge_method: 's256' });
+  location.assign(`${BASE}/auth/v1/authorize?${q}`);
+}
+// Google에서 돌아왔으면(주소에 code 또는 error) 로그인으로 바꿈 · 아니면 null
+export async function googleReturn() {
+  const u = new URL(location.href);
+  const hp = new URLSearchParams(/error=|code=/.test(u.hash) ? u.hash.slice(1) : '');
+  const code = u.searchParams.get('code') || hp.get('code');
+  const err = u.searchParams.get('error_description') || u.searchParams.get('error') || hp.get('error_description') || hp.get('error');
+  if (!code && !err) return null;
+  // 주소 정리(새로고침해도 다시 하지 않게)
+  ['code', 'error', 'error_code', 'error_description', 'state'].forEach((k) => u.searchParams.delete(k));
+  history.replaceState(null, '', `${u.pathname}${u.searchParams.toString() ? `?${u.searchParams}` : ''}${hp.toString() ? '' : u.hash}`);
+  const p = store.lsGet('pkce', null);
+  store.lsSet('pkce', null);
+  if (err) throw new Error(/access_denied|cancel/i.test(err) ? 'Google 로그인을 취소했어요' : `Google 로그인 실패: ${err.replace(/\+/g, ' ')}`);
+  if (!p || !p.v || Date.now() - p.at > 30 * 60e3) throw new Error('로그인을 처음부터 다시 해주세요(이 화면에서 시작한 로그인이 아니거나 시간이 지났어요)');
+  const t = await http('/auth/v1/token?grant_type=pkce', { method: 'POST', body: { auth_code: code, code_verifier: p.v } });
+  keep(t, (t.user && t.user.email) || '', 'google');
+  revs = {};
+  return { email: sess.email };
 }
 export function logout() {
   sess = null;
@@ -122,9 +159,10 @@ export async function delVault() {
   await http('/rest/v1/kv?key=eq.keyvault', { method: 'DELETE', auth: true, headers: { Prefer: 'return=minimal' } });
   info.vault = null;
 }
-// 서버 로그인 비밀번호가 맞는지(금고 잠글 때)
+// 서버 로그인 비밀번호가 맞는지(금고 잠글 때) · Google 계정은 서버 비밀번호가 없어서 길이만 확인(잠금 비밀번호를 직접 정함)
 export async function checkPassword(pw) {
   if (!sess) throw new Error('먼저 24시간 서버에 로그인하세요');
+  if (viaGoogle()) { if (String(pw || '').length < 8) throw new Error('잠금 비밀번호는 8자 이상으로 정해주세요'); return true; }
   const t = await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: sess.email, password: pw } });
   keep(t, sess.email);
   return true;
@@ -133,6 +171,11 @@ export async function checkPassword(pw) {
 export async function get(path) { return http(path, { auth: true }); }
 export async function rpc(name, body) { return http(`/rest/v1/rpc/${name}`, { method: 'POST', body, auth: true }); }
 export async function command(ops) { return http('/functions/v1/bd/act', { method: 'POST', body: { ops }, auth: true }); }
+// 계정 삭제: 서버의 내 데이터(모의 계좌·기록·텔레그램·맡긴 실전 키)와 로그인 계정을 지움
+export async function deleteAccount() {
+  await http('/functions/v1/bd/act', { method: 'POST', body: { ops: [{ op: 'deleteMe', confirm: 'DELETE' }] }, auth: true });
+  logout();
+}
 
 // 서버에 명령(여러 개 한 번에). 결과로 온 최신 값을 바로 반영
 export async function act(ops) {

@@ -24,10 +24,55 @@ export async function userFromJwt(auth: string | null) {
   return u && u.id ? u : null;
 }
 export async function adminUsers() {
-  const r = await fetch(`${SB_URL}/auth/v1/admin/users?per_page=50`, { headers: authH() });
-  const j = await r.json();
-  return j.users || [];
+  const out: any[] = [];
+  for (let page = 1; page <= 20; page += 1) {
+    const r = await fetch(`${SB_URL}/auth/v1/admin/users?page=${page}&per_page=200`, { headers: authH() });
+    const j = await r.json().catch(() => null);
+    // 실패를 '사용자 0명'으로 읽으면 모두 자리를 잃음 → 꼭 오류로 알림
+    if (!r.ok || !j || !Array.isArray(j.users)) throw new Error(`사용자 목록 읽기 실패 ${r.status}`);
+    const us = j.users;
+    out.push(...us);
+    if (us.length < 200) break;
+  }
+  return out;
 }
+export async function adminDeleteUser(uid: string) {
+  const r = await fetch(`${SB_URL}/auth/v1/admin/users/${uid}`, { method: 'DELETE', headers: authH() });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || `계정 삭제 실패 ${r.status}`); }
+}
+
+// ── 자리(인원 상한) ───────────────────────────────────────────
+// 무료 서버가 1분 안에 처리할 수 있는 만큼만: 가입 순서대로 앞의 N명(이메일 확인된 계정)만 서버를 씀.
+// N = app_secret 'max_users'(없으면 20). 맨 처음 계정 = 관리자(형) — 앱에서 계정 삭제 못 하게 막음
+export const DEFAULT_SEATS = 20;
+type Seats = { at: number; cap: number; owner: string | null; ids: string[] | null; total: number | null; err?: string };
+let seatCache: Seats | null = null;
+// 목록을 못 읽으면(잠깐 장애) 마지막으로 읽은 목록을 쓰고, 그것도 없으면 ids = null(= 모두 허용).
+// 자리 확인 때문에 실전 감시·매매가 멈추면 안 되기 때문
+export async function seats(force = false): Promise<Seats> {
+  if (!force && seatCache && seatCache.ids && Date.now() - seatCache.at < 60e3) return seatCache;
+  let cap = DEFAULT_SEATS;
+  try { const v = Number(await secret('max_users')); if (Number.isFinite(v) && v > 0) cap = Math.floor(v); } catch { /* 기본값 */ }
+  try {
+    const users = (await adminUsers())
+      .filter((u: any) => u && u.id && u.email_confirmed_at)
+      .sort((a: any, b: any) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    seatCache = { at: Date.now(), cap, owner: users[0] ? users[0].id : null, ids: users.slice(0, cap).map((u: any) => u.id), total: users.length };
+  } catch (e) {
+    const err = String((e as Error).message || e);
+    seatCache = seatCache && seatCache.ids ? { ...seatCache, err } : { at: Date.now(), cap, owner: null, ids: null, total: null, err };
+  }
+  return seatCache;
+}
+export const seated = (s: Seats, uid: string) => !s.ids || s.ids.includes(uid);
+// 방금 가입한 사람은 목록(1분 보관)에 아직 없을 수 있어 새로 봄
+// (자리가 남아 있으면 바로, 다 찼으면 10초에 한 번까지만)
+export async function hasSeat(uid: string) {
+  let s = await seats();
+  if (!seated(s, uid) && (s.total === null || s.total < s.cap || Date.now() - s.at > 10e3)) s = await seats(true);
+  return seated(s, uid);
+}
+export function forgetSeats() { seatCache = null; }
 export async function adminCreateUser(email: string, password: string) {
   const r = await fetch(`${SB_URL}/auth/v1/admin/users`, { method: 'POST', headers: { ...authH(), 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, email_confirm: true }) });
   const j = await r.json();
@@ -106,9 +151,7 @@ let M: any = M0;
 let pinAt = 0;
 let failed: Record<string, number> = {};
 export let modsErr = '';
-export async function mods() {
-  if (Date.now() - pinAt < 5 * 60e3) return M;
-  pinAt = Date.now();
+async function pickMods() {
   let want = M.commit;
   for (const u of PIN_URLS) {
     try {
@@ -116,11 +159,54 @@ export async function mods() {
       if (r.ok) { const j = await r.json(); if (j && /^[0-9a-f]{40}$/.test(j.commit)) { want = j.commit; break; } }
     } catch { /* 다음 주소로 · 다 못 받으면 쓰던 것 그대로 */ }
   }
-  if (want === M.commit) return M;
-  if (want === BUNDLED) { M = M0; return M; }
-  if (failed[want] && Date.now() - failed[want] < 30 * 60e3) return M;
+  if (want === M.commit) return;
+  if (want === BUNDLED) { M = M0; return; }
+  if (failed[want] && Date.now() - failed[want] < 30 * 60e3) return;
   try { M = await loadCommit(want); modsErr = ''; } catch (e) { failed[want] = Date.now(); modsErr = String((e as Error).message || e); }
+}
+export async function mods() {
+  if (Date.now() - pinAt < 5 * 60e3) return M;
+  pinAt = Date.now();
+  await pickMods();
+  await keepVersion(M.commit);
   return M;
+}
+
+// ── 버전별 백업: 서버가 어떤 앱 커밋을 쓰기 시작하면, 그 커밋의 글자 파일(앱·서버·문서 — 테스트·그림·글꼴 빼고)을
+//    app_versions 표에 통째로 한 번 보관. 깃허브 저장소가 없어져도 서버에서 그 버전을 되살릴 수 있게
+const TEXT_EXT = /\.(html|css|js|mjs|ts|json|md|webmanifest|txt|yml|yaml)$/i;
+const backedUp = new Set<string>();
+const bkFail: Record<string, number> = {};
+export let verBackup: { commit: string; result: string } | null = null;
+async function fileList(commit: string): Promise<string[]> {
+  try {
+    const r = await fetch(`https://data.jsdelivr.com/v1/packages/gh/matkang/bytedesk@${commit}?structure=flat`, { signal: AbortSignal.timeout(8000) });
+    if (r.ok) { const j = await r.json(); const fs = ((j && j.files) || []).map((f: any) => String(f.name || '').replace(/^\//, '')); if (fs.length) return fs; }
+  } catch { /* 깃허브 목록으로 */ }
+  const r = await fetch(`https://api.github.com/repos/matkang/bytedesk/git/trees/${commit}?recursive=1`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`파일 목록을 못 받음 ${r.status}`);
+  return (((await r.json()).tree) || []).filter((t: any) => t.type === 'blob').map((t: any) => t.path);
+}
+export async function backupVersion(commit: string) {
+  if (backedUp.has(commit)) return 'known';
+  const have = await rest(`/rest/v1/app_versions?commit=eq.${commit}&select=commit`);
+  if (have && have.length) { backedUp.add(commit); return 'exists'; }
+  const names = (await fileList(commit)).filter((n) => TEXT_EXT.test(n) && !n.startsWith('tests/'));
+  if (!names.includes('js/app.js')) throw new Error('js/app.js가 없는 커밋');
+  const files: Record<string, string> = {};
+  await Promise.all(names.map(async (n) => {
+    const r = await fetch(`https://cdn.jsdelivr.net/gh/matkang/bytedesk@${commit}/${n}`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`${n} ${r.status}`);
+    files[n] = await r.text();
+  }));
+  const version = ((files['js/app.js'] || '').match(/const VERSION = '([^']+)'/) || [])[1] || null;
+  await rest('/rest/v1/app_versions?on_conflict=commit', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ commit, version, files }) });
+  backedUp.add(commit);
+  return `saved ${version} (${names.length}개 파일)`;
+}
+async function keepVersion(commit: string) {
+  if (backedUp.has(commit) || (bkFail[commit] && Date.now() - bkFail[commit] < 30 * 60e3)) return;
+  try { verBackup = { commit, result: await backupVersion(commit) }; } catch (e) { bkFail[commit] = Date.now(); verBackup = { commit, result: `실패: ${String((e as Error).message || e)}` }; }
 }
 
 // ── 실전 키 서버 보관: 서버 비밀값(서비스 키)에서 뽑은 열쇠로 AES-GCM 잠금(클라이언트는 이 표를 못 읽음)

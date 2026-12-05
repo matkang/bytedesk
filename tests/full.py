@@ -27,12 +27,12 @@ def wait_until(fn, ms=8000, step=200):
     return None
 def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(700)
 
-INIT = "try{localStorage.setItem('guideSeen','1');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true')}catch(e){}"
+INIT = "try{localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true')}catch(e){}"
 
 def new_page(b, mock, guide=False, sw='block'):
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, service_workers=sw)
     if not guide: ctx.add_init_script(INIT)
-    else: ctx.add_init_script("try{localStorage.setItem('ibClosed','true')}catch(e){}")
+    else: ctx.add_init_script("try{localStorage.setItem('ibClosed','true');localStorage.setItem('welcomed','true')}catch(e){}")
     mock.attach(ctx)
     pg = ctx.new_page()
     errs = []
@@ -49,10 +49,10 @@ with sync_playwright() as pw:
     check('A1 앱 시작 화면 = 사무실', pg.evaluate("document.querySelector('.mode-btn.on').dataset.mode") == 'office')
     check('A2 첫 실행 가이드 표시', pg.is_visible('.gmodal'))
     pages = []
-    for i in range(8):
+    for i in range(9):
         pages.append(txt(pg, '.gcard h3'))
         pg.click('[data-g=next]'); pg.wait_for_timeout(150)
-    check('A3 가이드 8쪽 넘기기·닫힘', len(pages) == 8 and not pg.is_visible('.gmodal'), ' / '.join(pages))
+    check('A3 가이드 9쪽 넘기기·닫힘', len(pages) == 9 and pages[-1] == '24시간 서버와 알림' and not pg.is_visible('.gmodal'), ' / '.join(pages))
     pg.reload(); pg.wait_for_timeout(1500)
     check('A4 다시 열면 가이드 안 뜸', not pg.is_visible('.gmodal'))
     coins = pg.eval_on_selector_all('.px-coins [data-sym]', 'els => els.map(e=>e.textContent.trim())')

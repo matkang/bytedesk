@@ -2,7 +2,10 @@
 // 서버 실전 경로 시험: 가짜 Supabase(REST) · 가짜 바이비트 · 가짜 텔레그램
 Deno.env.set('SUPABASE_URL', 'http://sb.test');
 Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'test-service-key-123');
-const DB: Record<string, any[]> = { kv: [], live_key: [], notify: [], trades: [], app_secret: [] };
+const DB: Record<string, any[]> = { kv: [], live_key: [], notify: [], trades: [], app_secret: [], app_versions: [] };
+let ADMIN_USERS: any[] = [];
+let ADMIN_DOWN = false; // 사용자 목록 API 장애 흉내
+const FAKE_COMMIT = 'c0ffee'.padEnd(40, '0');
 const UID = 'u1';
 const TG: string[] = [];
 let tgUpdates: any[] = [];
@@ -13,13 +16,22 @@ function filt(rows: any[], q: URLSearchParams) {
   return rows.filter((r) => { for (const [k, v] of q) { if (['select', 'order', 'limit', 'on_conflict'].includes(k)) continue; const m = v.match(/^(eq|gte|lt|in)\.(.*)$/); if (!m) continue; const [, op, val] = m; const x = String(r[k]);
     if (op === 'eq' && x !== val) return false; if (op === 'gte' && Number(r[k]) < Number(val)) return false; if (op === 'lt' && Number(r[k]) >= Number(val)) return false; if (op === 'in' && !val.replace(/[()]/g, '').split(',').includes(x)) return false; } return true; });
 }
-const PK: Record<string, string[]> = { kv: ['user_id', 'key'], live_key: ['user_id'], notify: ['user_id'], trades: ['user_id', 'mode', 'sym', 'at'] };
+const PK: Record<string, string[]> = { kv: ['user_id', 'key'], live_key: ['user_id'], notify: ['user_id'], trades: ['user_id', 'mode', 'sym', 'at'], app_versions: ['commit'] };
 let bars: any[] = []; let t0 = Math.floor(Date.now() / 300e3) * 300e3 - 1000 * 300e3; let px = 60000;
 for (let i = 0; i < 1000; i++) { const o = px; px = px * (1 - 0.0004 + Math.sin(i / 9) * 0.002); bars.push([String(t0 + i * 300e3), String(o), String(Math.max(o, px) * 1.001), String(Math.min(o, px) * 0.999), String(px), '10', '600000']); }
 globalThis.fetch = async (input: any, init: any = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url);
   const method = (init.method || 'GET').toUpperCase();
   const body = init.body ? JSON.parse(init.body) : null;
+  if (url.host === 'sb.test' && url.pathname.startsWith('/auth/v1/admin/users')) {
+    const id = url.pathname.split('/')[5];
+    if (method === 'DELETE') { ADMIN_USERS = ADMIN_USERS.filter((u) => u.id !== id); return J({}); }
+    if (ADMIN_DOWN) return new Response('{"msg":"down"}', { status: 500 });
+    const pg = Number(url.searchParams.get('page') || 1); const per = Number(url.searchParams.get('per_page') || 50);
+    return J({ users: ADMIN_USERS.slice((pg - 1) * per, pg * per) });
+  }
+  if (url.host === 'data.jsdelivr.com') return J({ files: [{ name: '/js/app.js' }, { name: '/index.html' }, { name: '/server/core.ts' }, { name: '/tests/full.py' }, { name: '/icons/icon-192.png' }] });
+  if (url.host === 'cdn.jsdelivr.net' && url.pathname.includes(FAKE_COMMIT)) return new Response(url.pathname.endsWith('app.js') ? "const VERSION = '9.9.9';" : 'x');
   if (url.host === 'sb.test') {
     const tbl = url.pathname.replace('/rest/v1/', '');
     const rows = DB[tbl];
@@ -182,6 +194,39 @@ ok('L19 /status 응답', TG.some((t) => t.startsWith('📋 오토')), JSON.strin
 // ⑦ 기기가 그사이 끈 경우: 서버가 다시 켜지 않음
 await live.setLiveEnabled(UID, true);
 setKv('run', { on: true, startedAt: 111, until: Date.now() + 3600e3, maxTrades: 10, symbols: ['BTCUSDT'], count: 0, env: 'live', runner: 'server', trades: {} });
-const realSave = core.saveKv;
+
+// ⑧ 자리(인원 상한): 가입 순서로 앞의 N명(이메일 확인된 계정)만 · 관리자 = 맨 처음 계정
+const day = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
+ADMIN_USERS = [
+  { id: 'c', created_at: day(3), email_confirmed_at: day(3) },
+  { id: 'owner', created_at: day(1), email_confirmed_at: day(1) },
+  { id: 'nope', created_at: day(2), email_confirmed_at: null }, // 이메일 확인 안 된 가입 — 자리 차지 안 함
+  { id: 'b', created_at: day(2), email_confirmed_at: day(2) },
+];
+DB.app_secret.push({ key: 'max_users', value: '2' });
+let st = await core.seats(true);
+ok('L20 자리: 가입 순서 앞 2명 · 확인 안 된 계정 제외 · 관리자 = 처음 계정', st.cap === 2 && st.ids.join() === 'owner,b' && st.owner === 'owner' && st.total === 3, JSON.stringify(st));
+ok('L21 자리 밖 사람은 거부, 안의 사람은 허용', (await core.hasSeat('b')) && !(await core.hasSeat('c')));
+DB.app_secret = DB.app_secret.filter((r) => r.key !== 'max_users');
+ok('L22 상한 값이 없으면 20명', (await core.seats(true)).cap === 20 && (await core.hasSeat('c')));
+ADMIN_USERS = Array.from({ length: 450 }, (_, i) => ({ id: 'u' + i, created_at: new Date(1e12 + i * 1000).toISOString(), email_confirmed_at: 'x' }));
+ok('L23 사용자 목록은 여러 쪽(200명씩)을 다 읽음', (await core.adminUsers()).length === 450);
+// 목록 API가 잠깐 죽어도: 아는 목록이 있으면 그대로, 없으면 모두 허용(실전 감시·매매가 멈추면 안 됨)
+ADMIN_USERS = [{ id: 'owner', created_at: day(1), email_confirmed_at: day(1) }];
+await core.seats(true);
+ADMIN_DOWN = true;
+let sd = await core.seats(true);
+ok('L23b 목록 장애 → 마지막 목록 유지(관리자 자리 그대로)', sd.ids && sd.ids.join() === 'owner' && !!sd.err && (await core.hasSeat('owner')), JSON.stringify(sd));
+core.forgetSeats();
+sd = await core.seats(true);
+ok('L23c 목록 장애 + 아는 목록 없음 → 모두 허용', sd.ids === null && (await core.hasSeat('owner')) && (await core.hasSeat('누구든')), JSON.stringify(sd));
+ADMIN_DOWN = false;
+ok('L23d 장애가 풀리면 다시 제대로 셈', (await core.seats(true)).ids.join() === 'owner' && !(await core.hasSeat('누구든')));
+// ⑨ 버전별 백업: 글자 파일만(테스트·그림 빼고) 한 번만
+let r9 = await core.backupVersion(FAKE_COMMIT);
+const row9 = DB.app_versions[0] || {};
+ok('L24 버전 백업: 앱·서버 파일 보관 · 테스트·그림 제외 · 버전 번호', /saved 9\.9\.9/.test(r9) && row9.version === '9.9.9' && Object.keys(row9.files || {}).sort().join() === 'index.html,js/app.js,server/core.ts', `${r9} ${JSON.stringify(Object.keys(row9.files || {}))}`);
+r9 = await core.backupVersion(FAKE_COMMIT);
+ok('L25 같은 버전은 다시 안 올림', r9 === 'known' && DB.app_versions.length === 1, r9);
 console.log(`\n총 ${pass + fail}개 중 통과 ${pass}개`);
 Deno.exit(0);

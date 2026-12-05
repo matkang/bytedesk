@@ -37,7 +37,7 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
     m = Mock(); ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
     sess = json.dumps({'access': 'x', 'refresh': 'y', 'exp': now + 86400000, 'email': 'me@example.com'})
-    ctx.add_init_script(f"localStorage.setItem('guideSeen','1');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('cloudSess', JSON.stringify({sess}));localStorage.setItem('cloudOn','1');")
+    ctx.add_init_script(f"localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('cloudSess', JSON.stringify({sess}));localStorage.setItem('cloudOn','1');")
     m.attach(ctx); ctx.route(BASE + '/**', handle)
     pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(URL); pg.wait_for_timeout(3500)

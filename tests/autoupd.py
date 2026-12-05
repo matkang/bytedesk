@@ -11,7 +11,7 @@ VER = open(__import__('mock').ROOT + '/js/app.js').read().split("const VERSION =
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
     m = Mock(); ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');window.__boot=(window.__boot||0)+1;sessionStorage.setItem('boots', String(Number(sessionStorage.getItem('boots')||0)+1));"); m.attach(ctx)
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');window.__boot=(window.__boot||0)+1;sessionStorage.setItem('boots', String(Number(sessionStorage.getItem('boots')||0)+1));"); m.attach(ctx)
     newer = {'on': False}
     def fake(route):
         if newer['on']: route.fulfill(status=200, headers={'content-type': 'text/javascript'}, body="const VERSION = '9.9.9';")
