@@ -86,6 +86,7 @@ function serial(sym, fn) {
 }
 
 async function grabLock() {
+  if (lockRelease) return true; // 이 탭이 이미 잡고 있음(다른 곳에서 오토가 꺼져도 잠금이 남아 있던 경우)
   if (typeof navigator === 'undefined' || !navigator.locks) return true;
   return new Promise((resolve) => {
     navigator.locks.request('bytedesk-engine', { ifAvailable: true }, (lock) => {
@@ -124,7 +125,9 @@ async function rollDay() {
 
 export async function start(opts) {
   if (!S.client) throw new Error('먼저 바이비트 키를 연결하세요');
-  if (!(await grabLock())) throw new Error('다른 탭에서 이미 오토 모드가 돌고 있어요');
+  // 서버가 돌리는 오토(모의 + 서버 연결 · 실전 키를 서버에 맡김)는 이 기기가 판단하지 않으니 탭 잠금이 필요 없음
+  const byServer = S.client.env === 'live' ? runnerFn() === 'server' : !active;
+  if (!byServer && !(await grabLock())) throw new Error('다른 탭에서 이미 오토 모드가 돌고 있어요 — 그 탭을 닫거나 15초 뒤 다시 해주세요');
   const a = S.settings.auto;
   // 이전 오토가 열어 둔 포지션이 아직 있으면 이어서 관리(재시작해도 관리가 끊기지 않게)
   const carried = {};
@@ -185,7 +188,11 @@ function loop() {
 
 // 15초마다: 끝난 매매 정리, 시간·횟수 끝 확인
 async function watchdog() {
-  if (!active || !S.run || !S.run.on) return;
+  if (!S.run || !S.run.on) { // 다른 기기·서버에서 오토가 꺼짐 → 이 탭이 잡고 있던 잠금을 놓음(다시 켤 수 있게)
+    if (lockRelease) { lockRelease(); lockRelease = null; }
+    return;
+  }
+  if (!active) return;
   if (S.client && S.run.env && S.run.env !== S.client.env) return;
   if (!(await claim())) { emit('run'); return; }
   if (liveRun() && Date.now() - (S.run.hb || 0) > BEAT) { S.run.hb = Date.now(); await saveRun(); }
