@@ -7,6 +7,9 @@ export const ALLOWED = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'];
 export const MAX_LEV = 25;
 export const MAX_MARGIN = 0.5;
 export const DAY_LOSS = 0.5;
+export const AUTH_FAIL = [10003, 33004]; // 바이비트: 키가 틀림(지워짐) · 키 만료
+export const AUTH_FAIL_MAX = 3; // 3분 연속이면 멈춤(잠깐 오류로 멈추지 않게)
+export const KEY_WARN_DAYS = 7;
 const kstDay = (ms: number) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
 const fmtN = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
 const sgn = (v: number, d = 2) => `${v >= 0 ? '+' : ''}${fmtN(v, d)}`;
@@ -31,6 +34,13 @@ export async function markLive(uid: string, v: Record<string, unknown>) {
   for (let i = 0; i < 4; i += 1) {
     const kv = await loadKv(uid);
     if (await saveKv(uid, kv, { livesrv: { ...v, at: Date.now() } })) return;
+  }
+}
+// kv 한 칸 저장(겹치면 다시 읽어서)
+export async function setKv(uid: string, key: string, value: unknown) {
+  for (let i = 0; i < 4; i += 1) {
+    const kv = await loadKv(uid);
+    if (await saveKv(uid, kv, { [key]: value })) return;
   }
 }
 // 오토 끄기(텔레그램 /stop · 키 지움): run만 바꿈
@@ -103,7 +113,37 @@ export async function processLive(uid: string, M: any, makeCtx: (S: any, M: any)
   S.mode = 'live'; S.key = key;
   S.client = guardClient(M.bybit.createClient(key), S, (M.strategy.LIMITS && M.strategy.LIMITS.maxLev) || MAX_LEV); // 상한은 앱 코드(strategy.LIMITS)를 따라감
   const refresh = async () => { S.wallet = await S.client.wallet(); S.positions = await S.client.positions(); };
-  await refresh();
+  // 키 상태(kv.keyinfo): 만료일 · 인증 실패 횟수. 키가 만료·삭제되면 바이비트가 10003/33004로 거절함
+  let ki: any = { ...(vals.keyinfo || {}) };
+  try { await refresh(); } catch (e) {
+    if (!AUTH_FAIL.includes(Number(e && e.code))) throw e;
+    ki.fail = (ki.fail || 0) + 1;
+    ki.failMsg = String(e.message || e).slice(0, 200);
+    if (ki.fail >= AUTH_FAIL_MAX) {
+      // 잠깐 오류가 아니라 몇 분째 계속 거절 → 서버 실전을 멈추고 알림(열린 포지션은 바이비트 익절·손절대로)
+      await stopRun(uid, '바이비트 키가 만료됐거나 지워졌어요', true);
+      await setLiveEnabled(uid, false);
+      await markLive(uid, { on: false, hint: row.hint, err: '바이비트 키가 만료됐거나 지워졌어요 — 바이비트에서 새 키를 만들어 다시 맡겨주세요' });
+      if (n && n.tg_chat) await tgSend(n, `🔑 [실전] 바이비트가 서버에 맡긴 키(${row.hint})를 계속 거절해요(${ki.failMsg}) — 키가 만료됐거나 지워진 것 같아요. 서버 실전 오토를 멈췄어요. 열린 포지션은 바이비트에 걸린 익절·손절대로 유지돼요. 바이비트에서 새 키를 만들어 앱 → 실전 바이비트 연결에서 다시 맡겨주세요.`);
+      ki.fail = 0;
+      ki.stoppedAt = Date.now();
+    }
+    await setKv(uid, 'keyinfo', ki);
+    return { error: 'auth', fail: ki.fail };
+  }
+  if (ki.fail) { ki.fail = 0; delete ki.failMsg; }
+  // 만료일은 6시간마다 확인 · 7일 안 남으면 하루 한 번 텔레그램
+  if (!ki.chk || Date.now() - ki.chk > 6 * 3600e3) {
+    try { const info = await S.client.keyInfo(); ki.expires = info && info.expiredAt ? (Date.parse(info.expiredAt) || null) : null; ki.chk = Date.now(); } catch { /* 다음에 */ }
+  }
+  if (ki.expires) {
+    const left = Math.ceil((ki.expires - Date.now()) / 86400e3);
+    const today = kstDay(Date.now());
+    if (left <= KEY_WARN_DAYS && ki.warnDay !== today && n && n.tg_chat) {
+      await tgSend(n, `⏰ [실전] 서버에 맡긴 바이비트 키(${row.hint})가 ${left <= 0 ? '오늘' : `${left}일 뒤`}(${kstDay(ki.expires)}) 만료돼요. 만료되면 서버 실전 오토가 멈춰요 — 바이비트에서 새 키를 만들어 앱 → 실전 바이비트 연결에서 다시 맡겨주세요.`);
+      ki.warnDay = today;
+    }
+  }
   // 하루 손실 한도(한국 시간 자정마다 기준 새로): 잔고 변화가 아니라 '매매 손익'으로 셈
   //   = 오늘 끝난 거래 손익 + (지금 미실현 손익 − 기준 때 미실현 손익) → 출금·입금·이체는 손실로 안 셈
   const day = kstDay(Date.now());
@@ -135,7 +175,7 @@ export async function processLive(uid: string, M: any, makeCtx: (S: any, M: any)
   try { if (hist.length) await putTrades(hist.map((h: any) => ({ user_id: uid, mode: 'live', sym: h.symbol, at: Math.round(h.at), side: h.side, pnl: h.pnl, roe: h.qty && h.entry && h.lev ? (h.pnl / (h.qty * h.entry / h.lev)) * 100 : null, reason: null, src: state.srcOf({ symbol: h.symbol, at: h.at }), lev: h.lev, entry: h.entry, exit: h.exit, qty: h.qty, opened_at: null }))); } catch { /* 다음에 */ }
   // 저장: 실전 오토는 서버가 주인이라 겹치면 최신 기록과 합쳐서(주문을 다시 내지 않음)
   const snap = await snapshot(M);
-  const after: Record<string, any> = { run: snap.run, logs: snap.logs, tags: snap.tags, meets: snap.meets, liveguard: g };
+  const after: Record<string, any> = { run: snap.run, logs: snap.logs, tags: snap.tags, meets: snap.meets, liveguard: g, keyinfo: ki };
   for (let i = 0; i < 5; i += 1) {
     if (await saveKv(uid, before, after)) break;
     const fresh = await loadKv(uid);
@@ -232,7 +272,7 @@ export async function watchLive(uid: string, M: any, client: any, positions?: an
 }
 
 // 텔레그램 명령: /stop(오토 멈춤 + 서버 실전 키 쓰기 중지) · /status · /help
-export async function tgCommands(uid: string, M: any) {
+export async function tgCommands(uid: string, M: any, extra: { admin?: () => Promise<string> } = {}) {
   const n = await getNotify(uid);
   if (!n || !n.tg_token || !n.tg_chat) return;
   const first = n.tg_offset === null || n.tg_offset === undefined;
@@ -260,8 +300,12 @@ export async function tgCommands(uid: string, M: any) {
       const row = await getLiveKey(uid);
       const lp = kv.livepos ? Object.keys(kv.livepos.value || {}) : [];
       await tgSend(n, `📋 오토 ${run && run.on ? `켜짐(${run.env === 'live' ? '실전' : '모의'}${run.runner === 'server' || run.env !== 'live' ? '·서버' : '·기기'})` : '꺼짐'}\n[모의] 잔고 ${fmtN(paper ? paper.balance : 0)} USDT · 포지션 ${paper ? Object.keys(paper.pos || {}).length : 0}개\n[실전] 서버 ${row ? (row.enabled ? '맡김' : '멈춤') : '안 맡김'}${row && row.enabled ? ` · 포지션 ${lp.length}개(${lp.map((s) => M.strategy.short(s)).join('·') || '-'})` : ''}`);
+    } else if (cmd === '/admin' && extra.admin) {
+      let t = '';
+      try { t = await extra.admin(); } catch (e) { t = `관리자 보고를 못 만들었어요: ${String((e as Error).message || e)}`; }
+      await tgSend(n, t);
     } else if (cmd === '/help' || cmd === '/start') {
-      await tgSend(n, '명령: /stop — 오토를 멈추고 서버의 실전 키 사용 중지 · /status — 지금 상태');
+      await tgSend(n, `명령: /stop — 오토를 멈추고 서버의 실전 키 사용 중지 · /status — 지금 상태${extra.admin ? ' · /admin — 관리자 보고(가입자·자리·서버 처리 시간)' : ''}`);
     }
   }
 }

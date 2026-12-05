@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -207,6 +207,16 @@ async function startGoogle(btn) {
   if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Google로 가는 중…'; }
   try { await cloud.googleStart(); } catch (e) { toast(e.message, true); if (btn) btn.disabled = false; }
 }
+// 바이비트 키 만료일 한 줄(7일 안 남으면 빨갛게)
+function keyExpLine(ms) {
+  const t = Number(ms) || Date.parse(ms);
+  if (!t) return '';
+  const left = Math.ceil((t - Date.now()) / 86400e3);
+  const d = new Date(t).toLocaleDateString('ko-KR');
+  return left <= 7
+    ? `<p class="warn small">⏰ 키 만료 ${esc(d)}(${left <= 0 ? '만료됨' : `${left}일 남음`}) — 바이비트에서 새 키를 만들어 다시 연결${cloud.enabled() ? '하고 서버에도 다시 맡기' : '하'}세요</p>`
+    : `<p class="dim small">키 만료 ${esc(d)}(${left}일 남음)</p>`;
+}
 // 키 금고 비밀번호 이름: 이메일 계정 = 서버 로그인 비밀번호 · Google 계정 = 내가 정하는 잠금 비밀번호
 const lockName = () => (cloud.viaGoogle() ? '키 잠금 비밀번호' : '서버 로그인 비밀번호');
 const lockHint = () => (cloud.viaGoogle() ? '<p class="dim small">Google 계정은 서버 비밀번호가 없어서 <b>잠금 비밀번호를 직접 정해요</b>(8자 이상). 다른 기기에서 키를 받을 때 이 비밀번호를 넣어요. 잊으면 키를 다시 넣으면 돼요.</p>' : '');
@@ -233,7 +243,7 @@ function welcome() {
     <button type="button" class="btn gbtn big" data-w="google">${G_LOGO}<span>Google로 시작하기</span></button>
     <button type="button" class="btn ghost big" data-w="local">로그인 없이 이 기기에서만 써보기</button>
     <button type="button" class="linkbtn" data-w="email">예전 이메일 계정으로 로그인</button>
-    <p class="dim small center">Google 로그인은 이메일 주소만 받아요. 로그인 없이 쓰면 기록이 이 기기에만 남아요.</p></div>`;
+    <p class="dim small center">Google 로그인은 이메일 주소만 받아요. 로그인 없이 쓰면 기록이 이 기기에만 남아요.<br><a href="privacy.html" target="_blank" rel="noopener">개인정보·이용 안내</a></p></div>`;
   document.body.appendChild(w);
   w.addEventListener('change', (e) => { if (e.target.id === 'w-agree') store.lsSet('agreed', e.target.checked); });
   w.addEventListener('click', async (e) => {
@@ -1197,7 +1207,7 @@ const RENDER = {
       <button type="button" data-act="update"><b>업데이트 확인</b><span id="updsub">지금 v${VERSION} · 새 버전은 자동으로 바뀌어요 · 누르면 지금 확인</span></button>
       <button type="button" data-go="install"><b>홈 화면에 설치</b><span>아이폰·안드로이드</span></button>
       <button type="button" data-act="reset" class="danger-t"><b>이 기기 데이터 지우기</b><span>키·설정·기록 삭제</span></button>
-    </nav><p class="dim center">바이트데스크 v${VERSION} · 이 앱은 투자 조언이 아니에요<br>글꼴: 갈무리(Galmuri, SIL OFL 1.1)</p>`;
+    </nav><p class="dim center">바이트데스크 v${VERSION} · 이 앱은 투자 조언이 아니에요 · <a href="privacy.html" target="_blank" rel="noopener">개인정보·이용 안내</a><br>글꼴: 갈무리(Galmuri, SIL OFL 1.1)</p>`;
     el.onclick = async (e) => {
       const g = e.target.closest('[data-go]');
       if (g) { go(g.dataset.go); return; }
@@ -1256,7 +1266,7 @@ const RENDER = {
     if (cl && (S.key || vb)) {
       if (ls && ls.on) {
         srvCard = `<section class="card" id="srvcard"><div class="card-h"><b>☁ 24시간 서버 실전</b><span class="tag live">켜짐 · ${esc(ls.hint || '')}</span></div>
-          <p class="dim small">서버가 이 키로 1분마다 실전 오토를 돌리고, 실전 진입·종료를 텔레그램으로 알려요. 폰·패드를 꺼도 계속돼요.</p>${SAFE}
+          <p class="dim small">서버가 이 키로 1분마다 실전 오토를 돌리고, 실전 진입·종료를 텔레그램으로 알려요. 폰·패드를 꺼도 계속돼요.</p>${keyExpLine(cloud.keyInfo() && cloud.keyInfo().expires)}${SAFE}
           <button type="button" class="btn danger" data-act="srvdel">서버에서 키 지우기</button></section>`;
       } else if (ls && (ls.paused || ls.err)) {
         srvCard = `<section class="card" id="srvcard"><div class="card-h"><b>☁ 24시간 서버 실전</b><span class="tag">멈춤</span></div>
@@ -1313,7 +1323,7 @@ const RENDER = {
         <p><b>실전 바이비트</b> 계정에 연결됨 ${S.mode === 'live' ? '· 지금 사용 중' : '· 지금은 모의 투자 중'}</p>
         <p class="dim">API 키 ${esc(k.apiKey.slice(0, 4))}••••${esc(k.apiKey.slice(-3))} · 연결 ${new Date(k.at).toLocaleDateString('ko-KR')}</p>
         <p class="dim">권한: ${esc((k.perms && k.perms.contract || []).join(', ') || '-')}</p>
-        ${k.perms && k.perms.expires ? `<p class="dim">키 만료: ${esc(new Date(k.perms.expires).toLocaleDateString('ko-KR'))}</p>` : ''}
+        ${k.perms && k.perms.expires ? keyExpLine(Date.parse(k.perms.expires) || k.perms.expires) : ''}
         <p class="dim">비밀 키는 이 기기 안에 꺼낼 수 없는 형태로만 저장돼 있어요. 앱도 원문을 다시 볼 수 없어요.</p>
         <button type="button" class="btn danger" data-act="disc">연결 해제</button></section>${syncCard}${srvCard}`;
       el.onclick = async (e) => {
@@ -1662,7 +1672,7 @@ const RENDER = {
         <p class="dim">로그인하면 서버(Supabase, 서울)가 1분마다 <b>모의 투자의 익절·손절·청산</b>과 <b>오토 모드</b>를 대신 돌려요. 폰과 패드를 다 꺼도 계속되고, 같은 계정이면 어느 기기에서나 같은 화면이에요.</p>
         ${agreeBox('cl-agree')}
         <button type="button" class="btn gbtn big" data-act="clgoogle">${G_LOGO}<span>Google로 로그인</span></button>
-        <p class="dim small">처음 로그인한 기기의 모의 계좌·설정·기록이 서버로 올라가요. 그다음 기기는 서버 걸 받아와요. 무료 서버라 최대 20명까지 받아요.</p>
+        <p class="dim small">처음 로그인한 기기의 모의 계좌·설정·기록이 서버로 올라가요. 그다음 기기는 서버 걸 받아와요. 무료 서버라 최대 20명까지 받아요. <a href="privacy.html" target="_blank" rel="noopener">개인정보·이용 안내</a></p>
         <button type="button" class="btn ghost" data-guide="server">📘 24시간 서버 자세히</button></section>
         <details class="card" id="cl-mail"><summary><b>예전 이메일 계정으로 로그인</b></summary>
         <label class="field col"><span>이메일</span><input id="cl-email" class="sy-in" type="email" autocomplete="username" autocapitalize="off" value="${esc(store.lsGet('cloudEmail', ''))}"></label>
@@ -2324,6 +2334,12 @@ async function boot() {
   registerSW();
   afterUpdateNotice();
   welcome();
+  // 이 기기에 연결한 바이비트 키가 7일 안에 만료되면 하루 한 번 알림
+  const kexp = S.key && S.key.perms && Date.parse(S.key.perms.expires || '');
+  if (kexp && kexp - Date.now() < 7 * 86400e3 && store.lsGet('keyWarnDay', '') !== new Date().toDateString()) {
+    store.lsSet('keyWarnDay', new Date().toDateString());
+    setTimeout(() => toast(`⏰ 바이비트 키가 ${new Date(kexp).toLocaleDateString('ko-KR')}에 만료돼요 — 설정 → 실전 바이비트 연결에서 새 키로 바꿔주세요`, true, 8000), cloudErr || (gReturn && (gReturn.err || gReturn.note)) ? 9000 : 1500); // 다른 알림을 가리지 않게
+  }
   if (cloudErr) toast(cloudErr.code === 'full' ? cloudErr.message : `서버 연결 실패 — ${cloudErr.message}`, true, 8000);
   else if (gReturn && gReturn.err) toast(gReturn.err, true, 6000);
   else if (gReturn && gReturn.note) { toast(gReturn.note, false, 5000); renderStrip(); }

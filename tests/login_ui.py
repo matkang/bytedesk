@@ -114,6 +114,19 @@ with sync_playwright() as pw:
     pg.goto(URL + '#settings'); pg.wait_for_timeout(500)
     st = txt(pg, '#settings-body')
     check('W18 설정: 📘 가이드 있음 · 예전 깃허브 연동은 숨김', '📘 가이드' in st and '기기 연동' not in st, '')
+    check('W18b 설정에 개인정보·이용 안내 링크', pg.locator('#settings-body a[href="privacy.html"]').count() == 1)
+    pp = ctx.new_page(); pp.goto(URL + 'privacy.html'); pp.wait_for_timeout(500)
+    pt = pp.inner_text('main')
+    check('W18c 개인정보·이용 안내 페이지(받는 정보·삭제·위험 안내)', '이메일 주소' in pt and '계정 삭제' in pt and '투자 조언이 아니에요' in pt and '서버 관리자도' in pt, pt[:60])
+    pp.close()
+    # 서버에 맡긴 키 만료가 가까우면 키 화면에 경고(서버가 본 만료일)
+    srvst['kv'] = [r for r in srvst['kv'] if r['key'] not in ('keyvault', 'livesrv', 'keyinfo')] + [
+        {'key': 'keyvault', 'value': {'hint': 'ABCD••••567', 'at': now, 'v': 1}, 'rev': 1},
+        {'key': 'livesrv', 'value': {'on': True, 'hint': 'ABCD••••567', 'at': now}, 'rev': 1},
+        {'key': 'keyinfo', 'value': {'expires': now + 3 * 86400e3 - 60e3, 'chk': now}, 'rev': 1}]
+    pg.reload(); pg.wait_for_timeout(1500); pg.goto(URL + '#keys'); pg.wait_for_timeout(800)
+    sc = txt(pg, '#srvcard')
+    check('W18d 서버 키 만료 7일 안 → 키 화면에 남은 날 경고', '키 만료' in sc and '3일 남음' in sc and pg.locator('#srvcard .warn').count() >= 1, sc[:120])
     # 계정 삭제
     pg.goto(URL + '#cloud'); pg.wait_for_timeout(600)
     pg.click('[data-act=cldelete]'); pg.wait_for_timeout(300); confirm(pg); confirm(pg); pg.wait_for_timeout(2500)

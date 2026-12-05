@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14121f">
+<title>바이트데스크 — 개인정보·이용 안내</title>
+<link rel="icon" href="icons/favicon-32.png">
+<style>
+  @font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11.woff2') format('woff2'); font-display: swap; }
+  @font-face { font-family: 'Galmuri11'; font-weight: 700; src: url('fonts/Galmuri11-Bold.woff2') format('woff2'); font-display: swap; }
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #14121f; color: #e9e6f5; font: 15px/1.75 'Galmuri11', system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 18px calc(48px + env(safe-area-inset-bottom)); }
+  header { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+  header img { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 10px; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: #a9a3c4; font-size: 13px; margin: 0 0 18px; }
+  section { background: #1d1a2c; border: 2px solid #2e2946; border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+  h2 { font-size: 16px; margin: 0 0 8px; color: #ffd66b; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  b { color: #fff; }
+  .warn { border-color: #6b2f3c; background: #2a1820; }
+  .warn h2 { color: #ff8a9a; }
+  a { color: #8fd3ff; }
+  .back { display: inline-block; margin-top: 18px; padding: 10px 16px; background: #5cd67a; color: #102015; border-radius: 10px; text-decoration: none; font-weight: 700; }
+  .dim { color: #a9a3c4; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="icons/icon-192.png" alt=""><div><h1>개인정보·이용 안내</h1></div></header>
+  <p class="sub">바이트데스크(https://matkang.github.io/bytedesk/) · 2026년 12월 5일부터 적용</p>
+
+  <section class="warn">
+    <h2>⚠ 먼저 꼭 읽어 주세요</h2>
+    <ul>
+      <li>코인 선물(레버리지) 매매는 <b>원금을 전부 잃을 수 있어요.</b></li>
+      <li>이 앱의 회의 판정·오토 모드는 정해 둔 규칙으로 계산한 결과일 뿐 <b>투자 조언이 아니에요.</b> 수익을 약속하지 않아요.</li>
+      <li>실전 매매의 결과(손실 포함)는 <b>모두 쓰는 사람 책임</b>이에요. 먼저 모의 투자로 충분히 연습해 주세요.</li>
+      <li>성인만 써 주세요. 사는 나라에서 코인 선물 거래가 허용되는지 직접 확인해 주세요.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>어떤 정보를 받나요</h2>
+    <ul>
+      <li><b>Google 로그인</b>: 이메일 주소와 계정 번호만 받아요. 이름·사진·연락처·Gmail 내용은 받지 않아요.</li>
+      <li><b>앱 데이터</b>: 설정, 모의 계좌, 오토 모드 상태, 회의 결과, 매매 기록, 앱 기록.</li>
+      <li><b>텔레그램</b>(연결한 경우만): 직접 만든 봇 토큰과 채팅방 번호.</li>
+      <li><b>바이비트 API 키</b>(넣은 경우만):
+        <ul>
+          <li>이 기기에는 꺼낼 수 없는 형태로 저장돼요.</li>
+          <li>"다른 기기와 연동"을 켜면 내가 정한 비밀번호로 이 기기에서 잠근 <b>암호문만</b> 서버에 올라가요(서버도 못 풀어요).</li>
+          <li>"24시간 서버 실전"으로 <b>서버에 맡기면</b>, 서버가 풀 수 있게 암호화해 보관해요. 그래서 서버 관리자도 기술적으로 이 키를 쓸 수 있는 상태가 돼요. 출금 권한이 켜진 키는 받지 않아요.</li>
+        </ul>
+      </li>
+      <li>광고·추적 도구는 쓰지 않아요.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>어디에, 왜 쓰나요</h2>
+    <ul>
+      <li>로그인과 서버 기능(폰을 꺼도 모의 투자·오토 모드 계속, 여러 기기에서 같은 화면, 텔레그램 알림)에만 써요.</li>
+      <li>서버: <b>Supabase</b>(서울 지역) — 로그인과 데이터 저장.</li>
+      <li>다른 서비스로 가는 것: <b>Google</b>(로그인), <b>바이비트</b>(시세·주문 — 기기나 서버가 바로 요청), <b>텔레그램</b>(알림), <b>alternative.me</b>(공포·탐욕 지수), <b>GitHub·jsDelivr</b>(앱 코드 내려받기).</li>
+      <li>내 정보를 팔거나 다른 곳에 넘기지 않아요.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>얼마나 갖고 있나요 · 어떻게 지우나요</h2>
+    <ul>
+      <li>계정을 지울 때까지 보관해요.</li>
+      <li><b>계정 삭제</b>: 앱 → 설정 → ☁ 24시간 서버 → 계정 삭제. 서버에 맡긴 실전 키를 먼저 지우고, 내 모든 서버 데이터와 로그인 계정을 지워요.</li>
+      <li>서버는 사고에 대비해 하루 한 번 데이터를 백업해요. 백업은 14일 뒤 저절로 지워져요.</li>
+      <li>로그인 없이 쓴 데이터는 그 기기에만 있어요. 설정 → 이 기기 데이터 지우기로 지울 수 있어요.</li>
+      <li>바이비트 키는 바이비트 웹사이트에서 직접 지우면 그 즉시 아무도 못 써요(가장 확실한 방법).</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>서비스 이용</h2>
+    <ul>
+      <li>무료로, 있는 그대로 제공해요. 무료 서버라 24시간 서버는 <b>가입 순서로 정해진 인원</b>까지만 쓸 수 있어요. 자리가 없으면 로그인 없이 이 기기에서만 쓸 수 있어요.</li>
+      <li>서버 장애, 바이비트·텔레그램 장애, 인터넷 문제로 주문이나 알림이 늦거나 안 갈 수 있어요. 중요한 포지션엔 바이비트에 직접 익절·손절을 걸어 두세요.</li>
+      <li>서비스는 미리 알리고(급하면 알리지 않고) 바뀌거나 멈출 수 있어요.</li>
+      <li>남의 계정·키를 쓰거나 서버를 일부러 괴롭히면 이용을 막을 수 있어요.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>문의</h2>
+    <p>이 앱을 알려준 운영자에게 연락하거나 <a href="https://github.com/matkang/bytedesk/issues" target="_blank" rel="noopener">GitHub 문의</a>에 남겨 주세요. 이 안내가 바뀌면 이 페이지와 앱의 "바뀐 점"에 적어요.</p>
+  </section>
+
+  <a class="back" href="./">← 앱으로 돌아가기</a>
+  <p class="dim">바이트데스크 · 글꼴: 갈무리(Galmuri, SIL OFL 1.1)</p>
+</main>
+</body>
+</html>

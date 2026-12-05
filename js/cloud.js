@@ -120,6 +120,7 @@ async function apply(kv) {
   info.vault = kv.keyvault ? kv.keyvault.value : null;
   info.livesrv = kv.livesrv ? kv.livesrv.value : null;
   info.livepos = kv.livepos ? kv.livepos.value : null;
+  info.keyinfo = kv.keyinfo ? kv.keyinfo.value : null;
   info.at = Date.now();
   if (changed) {
     const data = {};
@@ -149,6 +150,7 @@ export const email = () => (sess ? sess.email : '');
 export const vault = () => info.vault || null;
 export const livePos = () => info.livepos || null; // 서버가 본 실전 포지션(처음 본 때 seenAt)
 export const liveSrv = () => info.livesrv || null; // 서버에 맡긴 실전 키 상태 {on, hint, paused, err}
+export const keyInfo = () => info.keyinfo || null; // 서버가 본 실전 키 만료일 {expires, chk}
 export async function putVault(box) {
   await token();
   await http('/rest/v1/kv?on_conflict=user_id,key', { method: 'POST', auth: true, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: { user_id: uidOf(), key: 'keyvault', value: box, rev: 1 } });

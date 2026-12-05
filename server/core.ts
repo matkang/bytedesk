@@ -16,6 +16,9 @@ export async function secret(key: string) {
   const rows = await rest(`/rest/v1/app_secret?key=eq.${key}&select=value`);
   return rows && rows[0] ? rows[0].value : null;
 }
+export async function putSecret(key: string, value: string) {
+  await rest('/rest/v1/app_secret?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, value }) });
+}
 export async function userFromJwt(auth: string | null) {
   if (!auth) return null;
   const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_KEY, Authorization: auth } });

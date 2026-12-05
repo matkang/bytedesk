@@ -9,7 +9,7 @@
 
 | 폴더 | 내용 |
 |---|---|
-| (맨 위) | 앱(바닐라 ES 모듈 PWA, 빌드 없음): `index.html`, `app.css`, `sw.js`, `manifest.webmanifest`, `icons/`, `fonts/` |
+| (맨 위) | 앱(바닐라 ES 모듈 PWA, 빌드 없음): `index.html`, `app.css`, `sw.js`, `manifest.webmanifest`, `privacy.html`(개인정보·이용 안내 — Google 로그인 설정에도 이 주소), `icons/`, `fonts/` |
 | `js/` | `app.js`(화면 전부), `guide.js`(📘 가이드 화면: 시작·API 키·텔레그램·서버·오토·질문·바뀐 점), `engine.js`(오토 모드), `strategy.js`(규칙·설정 기본값 `DEFAULTS`·`merge`), `analysis.js`(회의 판정), `bybit.js`(API), `paper.js`(모의 계좌), `state.js`(전역 상태 `S`·로그·꼬리표 `tags`), `cloud.js`(Supabase 연결), `closewatch.js`(진입·종료 감지), `keyvault.js`(키 암호화 동기화), `officeview.js`(사무실 화면) |
 | `server.json` | 서버가 따라갈 앱 커밋 `{"commit": "<sha>"}` |
 | `server/` | Supabase Edge Function `bd` 원본(`index.ts`, `core.ts`, `live.ts`) + README |
@@ -22,6 +22,8 @@
 - 서버는 **앱 코드를 그대로** 씀: `core.ts`의 `loadCommit`이 `server.json` 커밋의 `js/*.js`를 jsDelivr(`gh/matkang/bytedesk@커밋`)에서 받아 `toFactory`로 실행(원격 동적 import는 Supabase에서 안 됨). 실패하면 `BUNDLED` 커밋 코드.
 - 로그인: **Google**(Supabase Auth PKCE) + 예전 이메일 계정(형). `/bd/signup`은 닫힘. 처음 여는 사람은 첫 화면(동의 + Google로 시작 / 로그인 없이 이 기기에서만).
 - 자리: 가입 순서 앞의 N명(`app_secret.max_users`, 기본 20)만 서버 사용 · 맨 처음 계정 = 관리자. 계정 삭제 = act `deleteMe`.
+- 관리자 감시: tick이 `app_secret.tick_stat`(처리 시간·밀린 사람·연속 오류)을 남김 → 35초 넘거나 밀리면 관리자 텔레그램(1시간에 한 번), 같은 사람 5분 연속 오류면 그 사람+관리자(6시간에 한 번). 관리자 텔레그램 `/admin` = 상태 보고.
+- 실전 키 상태 `kv.keyinfo`(만료일·거절 횟수): 만료 7일 전 하루 한 번 알림 · 바이비트가 10003/33004로 3분 연속 거절하면 서버 실전 멈춤 + 알림.
 - 표: `kv`(사용자별 settings·paper·run·logs·tags·meets·prefs·livepos·livesrv·liveguard, `rev`로 동시 수정 막음), `trades`(+ RPC `trade_stats`, `margin` 포함), `notify`(텔레그램), `live_key`(서버가 맡은 실전 키, 서비스 키로 AES-GCM), `kv_backup`, `app_secret`, `app_versions`(커밋별 코드 백업).
 - 실전 안전장치(`live.ts`): 5개 코인만 · 레버리지 `strategy.LIMITS.maxLev`(30) · 한 번 증거금 잔고 50% · 하루 **매매** 손실 50%(출금·입금은 손실 아님) · 텔레그램 `/stop`.
 - 한 isolate 안에서 tick·act·watch는 `serial()`로 하나씩(앱 모듈의 전역 상태 `S`를 같이 쓰기 때문).

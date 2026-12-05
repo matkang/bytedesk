@@ -1,8 +1,8 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
 // 바이트데스크 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/health
 // 로그인은 Supabase Auth(Google · 예전 이메일 계정). 가입 순서로 앞의 N명(자리)만 서버를 씀 — core.ts seats()
-import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades } from './core.ts';
-import { processLive, watchLive, liveClient, tgCommands, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, MAX_LEV } from './live.ts';
+import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades } from './core.ts';
+import { processLive, watchLive, liveClient, tgCommands, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, setKv, MAX_LEV } from './live.ts';
 // 1분마다(pg_cron → pg_net) 불림: 모의 포지션 익절·손절·청산 감시 + 오토 모드 판단. 폰·패드가 꺼져 있어도 돈다.
 
 
@@ -205,6 +205,41 @@ function makeCtx(S: any, M: any) {
 // 한 번에 처리할 시간(크론 요청은 55초에 끊김): 실전 키를 맡긴 사람부터, 나머지는 매분 순서를 돌려 공평하게.
 // 시간이 모자라면 남은 사람은 다음 분에(진짜 돈이 걸린 실전이 먼저)
 const TICK_BUDGET = 42e3;
+const SLOW_MS = 35e3; // 1분 처리가 이보다 길거나 밀린 사람이 생기면 관리자에게 알림(1시간에 한 번)
+const FAIL_ALERT = 5; // 같은 사람이 5분 연속 오류면 그 사람과 관리자에게 알림(6시간에 한 번)
+type TickStat = { at?: number; ms?: number; users?: number; skipped?: number; slowAt?: number; fails?: Record<string, { n: number; first: number; msg: string; alertAt?: number }> };
+async function readStat(): Promise<TickStat> {
+  try { return JSON.parse((await secret('tick_stat')) || '{}') || {}; } catch { return {}; }
+}
+async function ownerNotify(seat: any) {
+  return seat && seat.owner ? await getNotify(seat.owner) : null;
+}
+// 텔레그램 /admin (관리자만): 가입자·자리·실전 키·서버 처리 시간·오류 중인 사람·앱 버전·백업
+async function adminReport() {
+  const s = await seats(true);
+  const st = await readStat();
+  const lk = (await rest('/rest/v1/live_key?select=user_id,enabled')) as any[];
+  const runs = (await rest('/rest/v1/kv?key=eq.run&select=user_id,value')) as any[];
+  const on = runs.filter((r) => r.value && r.value.on && seated(s, r.user_id));
+  const M = await mods();
+  const fails = Object.entries(st.fails || {});
+  const ago = st.at ? Math.round((Date.now() - st.at) / 1000) : null;
+  return [
+    '🛠 [관리자] 바이트데스크 서버',
+    `👥 가입 ${s.total ?? '?'}명 · 자리 ${s.cap}명${s.total !== null && s.total > s.cap ? ` (자리 없는 사람 ${s.total - s.cap}명)` : ''}${s.err ? ` · 목록 오류: ${s.err}` : ''}`,
+    `🤖 오토 켜짐 ${on.length}명(실전 ${on.filter((r) => r.value.env === 'live').length}) · 서버에 실전 키 ${lk.filter((r) => r.enabled).length}명${lk.some((r) => !r.enabled) ? ` (멈춤 ${lk.filter((r) => !r.enabled).length})` : ''}`,
+    `⏱ 마지막 1분 처리 ${st.ms !== undefined ? `${(st.ms / 1000).toFixed(1)}초` : '-'} · ${st.users ?? 0}명${st.skipped ? ` · 밀림 ${st.skipped}명` : ''}${ago !== null ? ` (${ago}초 전)` : ''}`,
+    fails.length ? `⚠ 오류 중 ${fails.length}명: ${fails.map(([u, f]) => `${u.slice(0, 8)} ${f.n}분째`).join(', ')}` : '✅ 오류 중인 사람 없음',
+    `📦 앱 코드 ${M.commit.slice(0, 7)}(${M.how})${modsErr ? ` · 오류 ${modsErr}` : ''}${verBackup ? ` · 백업 ${verBackup.result}` : ''}`,
+    '자리 늘리기: Supabase SQL에서 update public.app_secret set value=\'30\' where key=\'max_users\';',
+  ].join('\n');
+}
+// 같은 사람 처리에서 오류가 계속 나면: 그 사람 텔레그램 + 관리자 텔레그램
+async function failAlert(uid: string, f: { n: number; msg: string }, seat: any) {
+  const n = await getNotify(uid);
+  await tgSend(n, `⚠ 바이트데스크 서버가 내 계정을 처리하다 ${f.n}분째 오류가 나요: ${f.msg}\n계속되면 앱을 열어 확인해 주세요. 열린 실전 포지션은 바이비트에 걸린 익절·손절대로 유지돼요.`);
+  if (seat.owner && seat.owner !== uid) await tgSend(await ownerNotify(seat), `⚠ [관리자] 사용자 ${uid.slice(0, 8)} 처리 오류 ${f.n}분째: ${f.msg}`);
+}
 const rotate = <T,>(a: T[], k: number) => (a.length ? [...a.slice(k % a.length), ...a.slice(0, k % a.length)] : a);
 async function tickHandler(req: Request) {
   const key = req.headers.get('x-cron-key');
@@ -218,15 +253,34 @@ async function tickHandler(req: Request) {
   const slot = Math.floor(Date.now() / 60e3);
   const users = [...rotate([...liveSet] as string[], slot), ...rotate(all.filter((u) => !liveSet.has(u)), slot)];
   const out: Record<string, unknown> = {};
+  const st0 = await readStat();
+  const fails = { ...(st0.fails || {}) };
+  let skipped = 0;
   for (const uid of users) {
-    if (Date.now() - t0 > TICK_BUDGET) { out[uid] = { skipped: '시간 모자람 — 다음 분에' }; continue; }
-    const r: Record<string, unknown> = {};
-    try { await tgCommands(uid, await mods()); } catch (e) { r.tg = String(e && (e as Error).message || e); }
+    if (Date.now() - t0 > TICK_BUDGET) { out[uid] = { skipped: '시간 모자람 — 다음 분에' }; skipped += 1; continue; }
+    const r: Record<string, any> = {};
+    try { await tgCommands(uid, await mods(), uid === seat.owner ? { admin: adminReport } : {}); } catch (e) { r.tg = String(e && (e as Error).message || e); }
     try { r.paper = await processUser(uid); } catch (e) { r.paper = { error: String(e && (e as Error).message || e) }; }
     if (liveSet.has(uid)) { try { r.live = await processLive(uid, await mods(), makeCtx); } catch (e) { r.live = { error: String(e && (e as Error).message || e) }; } }
     out[uid] = r;
+    // 연속 오류 세기(키 문제 'key'·'auth'는 live.ts가 따로 알림)
+    const err = (r.paper && r.paper.error) || (r.live && r.live.error && !['key', 'auth'].includes(r.live.error) ? r.live.error : null);
+    if (err) {
+      const f = fails[uid] || { n: 0, first: Date.now(), msg: '' };
+      f.n += 1; f.msg = String(err).slice(0, 200);
+      fails[uid] = f;
+      if (f.n >= FAIL_ALERT && (!f.alertAt || Date.now() - f.alertAt > 6 * 3600e3)) { f.alertAt = Date.now(); try { await failAlert(uid, f, seat); } catch { /* 알림 실패는 무시 */ } }
+    } else delete fails[uid];
   }
-  return json({ ok: true, users: users.length, ms: Date.now() - t0, out, region: Deno.env.get('SB_REGION') || null, commit: (await mods()).commit });
+  for (const u of Object.keys(fails)) if (!users.includes(u)) delete fails[u];
+  const ms = Date.now() - t0;
+  const st: TickStat = { at: Date.now(), ms, users: users.length, skipped, slowAt: st0.slowAt, fails };
+  if ((ms > SLOW_MS || skipped) && (!st0.slowAt || Date.now() - st0.slowAt > 3600e3)) {
+    st.slowAt = Date.now();
+    try { await tgSend(await ownerNotify(seat), `🐢 [관리자] 서버 1분 처리가 ${(ms / 1000).toFixed(1)}초 걸렸어요(${users.length}명${skipped ? ` · ${skipped}명은 다음 분으로 밀림` : ''}). 계속되면 자리(max_users)를 줄이거나 오토 쓰는 사람을 확인해 주세요. /admin 으로 상태를 볼 수 있어요.`); } catch { /* 무시 */ }
+  }
+  try { await putSecret('tick_stat', JSON.stringify(st)); } catch { /* 다음 분에 */ }
+  return json({ ok: true, users: users.length, ms, skipped, out, region: Deno.env.get('SB_REGION') || null, commit: (await mods()).commit });
 }
 
 // 15초마다(크론): 실전 포지션만 가볍게 살펴 진입·종료를 바로 텔레그램으로
@@ -320,6 +374,7 @@ async function actHandler(req: Request) {
         const MM = await mods();
         const k = await MM.bybit.connectKey(String(o.apiKey || ''), String(o.secret || ''), 'live');
         await putLiveKey(uid, k.apiKey, String(o.secret).trim());
+        await setKv(uid, 'keyinfo', {}); // 새 키 → 만료일·실패 횟수 새로(다음 처리 때 바로 확인)
         const hint = `${k.apiKey.slice(0, 4)}••••${k.apiKey.slice(-3)}`;
         await markLive(uid, { on: true, hint });
         const n = await getNotify(uid);

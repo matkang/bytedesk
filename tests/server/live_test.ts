@@ -9,7 +9,7 @@ const FAKE_COMMIT = 'c0ffee'.padEnd(40, '0');
 const UID = 'u1';
 const TG: string[] = [];
 let tgUpdates: any[] = [];
-const BB = { equity: 1000, pos: [] as any[], orders: [] as any[], tpsl: [] as any[], lev: [] as any[], closed: [] as any[] };
+const BB = { equity: 1000, pos: [] as any[], orders: [] as any[], tpsl: [] as any[], lev: [] as any[], closed: [] as any[], authFail: false, expiredAt: null as string | null };
 const realFetch = globalThis.fetch;
 const J = (v: any, st = 200) => new Response(v === null ? '' : JSON.stringify(v), { status: st, headers: { 'content-type': 'application/json' } });
 function filt(rows: any[], q: URLSearchParams) {
@@ -56,7 +56,8 @@ globalThis.fetch = async (input: any, init: any = {}) => {
     if (p === '/v5/market/instruments-info') return ok({ list: [{ symbol: url.searchParams.get('symbol'), priceFilter: { tickSize: '0.1' }, lotSizeFilter: { qtyStep: '0.001', minOrderQty: '0.001', minNotionalValue: '5' }, leverageFilter: { maxLeverage: '100' } }] });
     if (p === '/v5/market/open-interest') return ok({ list: Array.from({ length: 25 }, (_, i) => ({ openInterest: String(60000 - i * 300), timestamp: String(i) })) });
     if (p === '/v5/market/account-ratio') return ok({ list: [{ buyRatio: '0.72', sellRatio: '0.28', timestamp: '1' }] });
-    if (p === '/v5/user/query-api') return ok({ readOnly: 0, permissions: { ContractTrade: ['Order', 'Position'], Wallet: ['AccountTransfer'] }, ips: ['*'], expiredAt: '2027-03-01T00:00:00Z' });
+    if (BB.authFail && p !== '/v5/market/time' && !p.startsWith('/v5/market/')) return J({ retCode: 33004, retMsg: 'Your api key has expired.', result: {} });
+    if (p === '/v5/user/query-api') return ok({ readOnly: 0, permissions: { ContractTrade: ['Order', 'Position'], Wallet: ['AccountTransfer'] }, ips: ['*'], expiredAt: BB.expiredAt || '2027-03-01T00:00:00Z' });
     if (p === '/v5/account/wallet-balance') return ok({ list: [{ totalEquity: String(BB.equity), totalAvailableBalance: String(BB.equity * 0.9), coin: [{ coin: 'USDT', walletBalance: String(BB.equity), unrealisedPnl: '0' }] }] });
     if (p === '/v5/position/list') return ok({ list: BB.pos });
     if (p === '/v5/position/set-leverage') { BB.lev.push(body); return ok({}); }
@@ -191,6 +192,34 @@ ok('L18 멈춘 뒤엔 서버가 키를 안 씀', r === null && BB.orders.length 
 tgUpdates = [{ update_id: 13, message: { chat: { id: 99 }, text: '/status' } }]; TG.length = 0;
 await live.tgCommands(UID, M);
 ok('L19 /status 응답', TG.some((t) => t.startsWith('📋 오토')), JSON.stringify(TG));
+// ⑦-1 키 만료 미리 알림 · 키가 계속 거절되면 서버 실전 멈춤 · /admin
+await live.setLiveEnabled(UID, true);
+setKv('run', { on: false, startedAt: 1, until: 0, maxTrades: 10, symbols: ['BTCUSDT'], count: 0, env: 'live', runner: 'server', trades: {} });
+BB.expiredAt = new Date(Date.now() + 3 * 86400e3).toISOString(); setKv('keyinfo', {}); TG.length = 0;
+await live.processLive(UID, M, makeCtx);
+await live.processLive(UID, M, makeCtx);
+const ki = kv('keyinfo') || {};
+ok('K1 키 만료 7일 안 → 텔레그램 하루 한 번만 · 만료일 기억', TG.filter((t) => t.startsWith('⏰ [실전]') && t.includes('3일 뒤')).length === 1 && Math.abs(ki.expires - Date.parse(BB.expiredAt)) < 1000, JSON.stringify(TG) + JSON.stringify(ki));
+BB.expiredAt = null;
+setKv('run', { on: true, startedAt: Date.now(), until: Date.now() + 3600e3, maxTrades: 10, symbols: ['BTCUSDT'], count: 0, env: 'live', runner: 'server', trades: {} });
+BB.authFail = true; TG.length = 0;
+const a1 = await live.processLive(UID, M, makeCtx);
+const a2 = await live.processLive(UID, M, makeCtx);
+ok('K2 키 거절 1~2번은 잠깐 오류로 봄(멈추지 않음)', a1.error === 'auth' && a2.fail === 2 && DB.live_key[0].enabled === true && kv('run').on === true && !TG.length, JSON.stringify([a1, a2]));
+await live.processLive(UID, M, makeCtx);
+ok('K3 3번 연속 거절 → 서버 실전 멈춤 · 오토 끔 · 앱 표시 · 텔레그램', DB.live_key[0].enabled === false && kv('run').on === false && /만료됐거나 지워졌어요/.test(kv('livesrv').err || '') && TG.some((t) => t.startsWith('🔑 [실전]')), JSON.stringify(TG));
+BB.authFail = false;
+await live.setLiveEnabled(UID, true);
+const a4 = await live.processLive(UID, M, makeCtx);
+ok('K4 키가 다시 되면 실패 횟수 0', a4 && !a4.error && !(kv('keyinfo') || {}).fail, JSON.stringify(a4));
+tgUpdates = [{ update_id: 20, message: { chat: { id: 99 }, text: '/admin' } }]; TG.length = 0;
+await live.tgCommands(UID, M);
+ok('K5 관리자 아니면 /admin 무시', !TG.length, JSON.stringify(TG));
+tgUpdates = [{ update_id: 21, message: { chat: { id: 99 }, text: '/admin' } }, { update_id: 22, message: { chat: { id: 99 }, text: '/help' } }]; TG.length = 0;
+await live.tgCommands(UID, M, { admin: async () => '🛠 [관리자] 보고' });
+ok('K6 관리자 /admin → 보고 · /help에 /admin 안내', TG[0] === '🛠 [관리자] 보고' && TG[1].includes('/admin'), JSON.stringify(TG));
+await live.setLiveEnabled(UID, false);
+
 // ⑦ 기기가 그사이 끈 경우: 서버가 다시 켜지 않음
 await live.setLiveEnabled(UID, true);
 setKv('run', { on: true, startedAt: 111, until: Date.now() + 3600e3, maxTrades: 10, symbols: ['BTCUSDT'], count: 0, env: 'live', runner: 'server', trades: {} });
