@@ -63,19 +63,20 @@ export async function saveKv(uid: string, before: Record<string, Row>, after: Re
 }
 
 // ── 앱 모듈: 앱 코드(GitHub)를 그대로 씀
-//    · 배포할 때 넣어 둔 커밋(아래 import, 예전 goldbot 저장소 — 바뀌지 않는 고정 사본)이 기본
+//    · 배포할 때 넣어 둔 커밋(아래 import)이 기본
 //    · 앱을 올릴 때 같이 올라가는 server.json의 커밋이 다르면, 그 커밋의 앱 코드를 받아 바꿔 씀(5분마다 확인)
 //      → 앱 엔진을 고치면 서버도 다시 배포 없이 같은 코드로. 받기·실행에 실패하면 기본 코드 그대로
-const BUNDLED = '4b054845550fa39d16eeb915207085483566777b';
-import * as store0 from 'https://cdn.jsdelivr.net/gh/matkang/goldbot@4b054845550fa39d16eeb915207085483566777b/bytedesk/js/store.js';
-import * as state0 from 'https://cdn.jsdelivr.net/gh/matkang/goldbot@4b054845550fa39d16eeb915207085483566777b/bytedesk/js/state.js';
-import * as strategy0 from 'https://cdn.jsdelivr.net/gh/matkang/goldbot@4b054845550fa39d16eeb915207085483566777b/bytedesk/js/strategy.js';
-import * as bybit0 from 'https://cdn.jsdelivr.net/gh/matkang/goldbot@4b054845550fa39d16eeb915207085483566777b/bytedesk/js/bybit.js';
-import * as paper0 from 'https://cdn.jsdelivr.net/gh/matkang/goldbot@4b054845550fa39d16eeb915207085483566777b/bytedesk/js/paper.js';
-import * as engine0 from 'https://cdn.jsdelivr.net/gh/matkang/goldbot@4b054845550fa39d16eeb915207085483566777b/bytedesk/js/engine.js';
-import * as analysis0 from 'https://cdn.jsdelivr.net/gh/matkang/goldbot@4b054845550fa39d16eeb915207085483566777b/bytedesk/js/analysis.js';
+const BUNDLED = 'a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f';
+import * as store0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/store.js';
+import * as state0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/state.js';
+import * as strategy0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/strategy.js';
+import * as bybit0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/bybit.js';
+import * as paper0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/paper.js';
+import * as engine0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/engine.js';
+import * as analysis0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/analysis.js';
 const M0 = { commit: BUNDLED, how: 'bundled', store: store0, state: state0, strategy: strategy0, bybit: bybit0, paper: paper0, engine: engine0, analysis: analysis0, market: bybit0.createMarket('live') };
-const PIN_URL = 'https://matkang.github.io/bytedesk/server.json';
+// 따라갈 커밋: GitHub Pages가 안 될 때를 대비해 GitHub 원본 주소도 봄
+const PIN_URLS = ['https://matkang.github.io/bytedesk/server.json', 'https://raw.githubusercontent.com/matkang/bytedesk/main/server.json'];
 const ORDER = ['ind', 'store', 'strategy', 'bybit', 'state', 'paper', 'analysis', 'engine'];
 
 // ES 모듈 글(import/export)을 함수로 바꿔 실행 — 앱 모듈은 단순한 꼴만 씀
@@ -109,10 +110,12 @@ export async function mods() {
   if (Date.now() - pinAt < 5 * 60e3) return M;
   pinAt = Date.now();
   let want = M.commit;
-  try {
-    const r = await fetch(`${PIN_URL}?t=${Date.now()}`, { signal: AbortSignal.timeout(5000) });
-    if (r.ok) { const j = await r.json(); if (j && /^[0-9a-f]{40}$/.test(j.commit)) want = j.commit; }
-  } catch { /* 못 받으면 쓰던 것 그대로 */ }
+  for (const u of PIN_URLS) {
+    try {
+      const r = await fetch(`${u}?t=${Date.now()}`, { signal: AbortSignal.timeout(5000) });
+      if (r.ok) { const j = await r.json(); if (j && /^[0-9a-f]{40}$/.test(j.commit)) { want = j.commit; break; } }
+    } catch { /* 다음 주소로 · 다 못 받으면 쓰던 것 그대로 */ }
+  }
   if (want === M.commit) return M;
   if (want === BUNDLED) { M = M0; return M; }
   if (failed[want] && Date.now() - failed[want] < 30 * 60e3) return M;
