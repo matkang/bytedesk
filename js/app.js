@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.1.0';
+const VERSION = '3.1.1';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1202,7 +1202,7 @@ const RENDER = {
       ${sync.enabled() ? `<button type="button" data-go="sync"><b>깃허브 기기 연동 (예전 방식)</b><span>연결됨 · ${esc(sync.deviceName())} · ${sync.isLeader() ? '작동 중' : '보는 중'} · 24시간 서버 로그인으로 바꾸는 걸 추천해요</span></button>` : ''}
       <button type="button" data-go="backtest"><b>백테스트</b><span>지금 오토 설정을 과거 차트(최대 2년)에 돌려 보기</span></button>
       <button type="button" data-go="history"><b>매매 기록</b><span>종료된 매매 손익·앱 기록</span></button>
-      <button type="button" data-act="sfx"><b>효과음 ${sfx.settings().on ? '켜짐' : '꺼짐'}</b><span>회의 말소리·판정·진입·익절/손절 소리 · 크기 ${Math.round(sfx.settings().vol * 100)}% · 누르면 ${sfx.settings().on ? '크기 바꾸기/끄기' : '켜기'}</span></button>
+      <button type="button" data-act="sfx"><b>효과음 ${sfx.settings().on ? '켜짐' : '꺼짐'}</b><span>회의 말소리·판정·진입·익절/손절 소리 · 크기 ${Math.round(sfx.settings().vol * 100)}% · 누르면 ${sfx.settings().on ? '크기 바꾸기/끄기' : '켜기'} · 아이폰은 무음 모드면 안 들려요</span></button>
       <button type="button" data-act="notify"><b>포지션 닫힘 알림</b><span>${'Notification' in window ? (Notification.permission === 'granted' ? '켜짐 · 화면 알림 + 앱 안 알림' : '앱 안 알림만 · 누르면 휴대폰 알림도 켜요') : '앱 안 알림만 · 휴대폰 알림은 홈 화면 앱에서'}</span></button>
       <button type="button" data-act="update"><b>업데이트 확인</b><span id="updsub">지금 v${VERSION} · 새 버전은 자동으로 바뀌어요 · 누르면 지금 확인</span></button>
       <button type="button" data-go="install"><b>홈 화면에 설치</b><span>아이폰·안드로이드</span></button>
@@ -1478,7 +1478,7 @@ const RENDER = {
         ${num('f-addmax', '같은 방향 추가 매수', a.addMax ?? 3, 0, 10, 1, '회까지')}
         ${num('f-addgap', '추가 매수 간격', a.addGapMin ?? 15, 1, 720, 1, '분 이상')}
         ${num('f-oconf', '회의 진입 확신도', a.officeMinConf ?? 65, 50, 95, 5, '% 이상')}
-        ${num('f-ocnt', '회의 같은 방향 판정 연속', a.officeConfirm ?? 2, 1, 4, 1, '번 나오면 진입')}
+        ${num('f-ocnt', '회의 같은 방향 판정 연속', a.officeConfirm ?? 1, 1, 4, 1, '번 나오면 진입')}
         ${num('f-addconf', '추가 매수 확신도(회의)', a.addMinConf ?? 75, 50, 100, 1, '% 이상')}
         ${num('f-addcnt', '같은 방향 판정 연속', a.addConfirm ?? 2, 1, 5, 1, '번 나오면')}
         <p class="dim small">오토 포지션이 있을 때 한 번 더 확인하고 넣어요: 회의는 확신도가 충분한 같은 방향 판정이 연달아 나와야, 규칙은 강한 신호만. 가격이 불리하게 많이 움직였거나 이미 목표의 60% 넘게 간 포지션엔 안 넣어요. 넣으면 1차와 같은 금액만큼 더 넣고 익절·손절을 다시 걸어요. 0회 = 안 함.</p>
@@ -1924,7 +1924,7 @@ function autoSummary(a, pro = S.settings.pro) {
   const lev = pro.on ? '프로(날씨별 배율)' : `${a.lev}배`;
   if (a.exit === 'atr') return `${rule} · ${lev} · 손절 ${a.slAtr} ATR · 익절 ${a.tpAtr} ATR · 1회 위험 ${a.riskPct}% · 물타기 없음`;
   const dcaTxt = a.dca.filter((d) => d.sizePct > 0).map((d) => `${d.stage}차 ${d.sizePct}%`).join('·') || '없음';
-  return `${rule} · ${lev} · 1차 ${a.firstPct}% · 익절 ${a.tpPct}% · 손절 ${a.slPct > 0 ? `${a.slPct}%` : '없음'} · 물타기 ${dcaTxt} · 자동 손절 ${a.autoSl ? `${a.slAfterStage}차 뒤` : '끔'}${a.skipWeak ? ' · 약한 신호 제외' : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') !== 'rule' ? ` · 회의 확신 ${a.officeMinConf ?? 65}%↑·${a.officeConfirm ?? 2}번 연속` : ''}`;
+  return `${rule} · ${lev} · 1차 ${a.firstPct}% · 익절 ${a.tpPct}% · 손절 ${a.slPct > 0 ? `${a.slPct}%` : '없음'} · 물타기 ${dcaTxt} · 자동 손절 ${a.autoSl ? `${a.slAfterStage}차 뒤` : '끔'}${a.skipWeak ? ' · 약한 신호 제외' : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') !== 'rule' ? ` · 회의 확신 ${a.officeMinConf ?? 65}%↑${(a.officeConfirm ?? 1) > 1 ? `·${a.officeConfirm}번 연속` : ''}` : ''}`;
 }
 // 큰 수익률은 짧게(+12,345% → +12,345%, 소수점 없음)
 const pctBig = (v) => `${signed(v, Math.abs(v) >= 1000 ? 0 : 1)}%`;

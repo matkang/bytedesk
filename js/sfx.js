@@ -1,27 +1,50 @@
 // 효과음 — 파일 없이 브라우저에서 직접 만드는 8비트 소리(Web Audio). 설정에서 끄기·크기 조절.
-// 아이폰은 무음 스위치를 켜면 안 들려요. 첫 터치 전에는 소리를 낼 수 없어서(브라우저 규칙) 첫 터치 때 깨움.
+// 아이폰은 무음 모드(옆 스위치 · 제어 센터 종)면 안 들려요. 첫 터치 전에는 소리를 낼 수 없어서(브라우저 규칙) 터치 때 깨움.
 import * as store from './store.js';
 
 let ctx = null;
 let master = null;
+let fresh = true; // 새로 만든 소리 장치 — 터치 때 한 번 '빈 소리'를 틀어 아이폰 소리를 깨움
 const pref = () => store.lsGet('sfx', { on: true, vol: 0.5 });
 
+function make() {
+  const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+  if (!AC) return null;
+  ctx = new AC();
+  master = ctx.createGain();
+  master.connect(ctx.destination);
+  fresh = true;
+  return ctx;
+}
 function audio() {
-  if (!ctx) {
-    const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
-    if (!AC) return null;
-    ctx = new AC();
-    master = ctx.createGain();
-    master.connect(ctx.destination);
-  }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if ((!ctx || ctx.state === 'closed') && !make()) return null;
+  // 아이폰은 화면을 껐다 켜거나 다른 앱에 다녀오면 'interrupted'(멈춤)가 됨 → 'suspended'만 보면 다시 안 깨어나 소리가 영영 안 남
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
   master.gain.value = pref().vol * 0.5;
   return ctx;
 }
+// 터치(사용자 동작) 안에서 깨우기: resume + 아주 짧은 빈 소리 재생(아이폰은 터치 안에서 소리를 한 번 틀어야 풀림)
+function unlock() {
+  if (!pref().on) return; // 꺼 두면 소리 장치를 만들지 않음
+  const a = audio();
+  if (!a || (!fresh && a.state === 'running')) return;
+  try {
+    const src = a.createBufferSource();
+    src.buffer = a.createBuffer(1, 1, 22050);
+    src.connect(a.destination);
+    src.start(0);
+    fresh = false;
+  } catch { /* 무시 */ }
+}
 if (typeof document !== 'undefined') {
-  const wake = () => { audio(); };
-  document.addEventListener('pointerdown', wake, { passive: true });
-  document.addEventListener('touchend', wake, { passive: true });
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(ev, unlock, { passive: true, capture: true });
+  // 아이폰 홈 화면 앱: 백그라운드에 다녀오면 소리 장치가 '켜짐'이라면서 소리를 안 내는 일이 있음 → 돌아오면 새로 만들게(다음 터치 때 깨움)
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    if (hiddenAt && ctx) { const old = ctx; ctx = null; master = null; old.close().catch(() => {}); }
+    hiddenAt = 0;
+  });
 }
 
 // 음 하나: 주파수(Hz), 길이(초), 파형, 시작 지연(초), 크기, 끝 주파수(미끄러짐)

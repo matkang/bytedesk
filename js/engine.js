@@ -325,13 +325,13 @@ async function step(sym, due = ['rule', 'office']) {
   await open(sym, sig.side, an, nowPx, cfg.source === 'office' ? 'office' : 'rule', meta);
 }
 
-// 회의 첫 진입 전 한 번 더: ① 확신도가 기준(기본 65%) 이상 ② 같은 방향 판정이 연달아(기본 2번) 나와야
+// 회의 첫 진입 전 한 번 더: ① 확신도가 기준(기본 65%) 이상 ② 같은 방향 판정이 연달아(기본 1번 = 한 번이면 됨) 나와야
 //   통과하면 기록용 { conf, side, votes } · 아니면 null(이유는 기록에 남김)
 async function officeGate(sym, m, cfg, tfMs) {
   S.run.ovote = S.run.ovote || {};
   if (!m || m.final === 'flat') { if (S.run.ovote[sym]) { delete S.run.ovote[sym]; await saveRun(); } return null; }
   const minConf = cfg.officeMinConf ?? 65;
-  const need = Math.max(1, cfg.officeConfirm ?? 2);
+  const need = Math.max(1, cfg.officeConfirm ?? 1);
   if (m.conf < minConf) {
     delete S.run.ovote[sym]; await saveRun();
     log('info', sym, `[회의] ${short(sym)} 확신도 ${m.conf}%라 진입 안 함(진입은 ${minConf}% 이상)`);

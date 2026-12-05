@@ -7,6 +7,7 @@ IDB = "k => new Promise(r=>{const q=indexedDB.open('bytedesk');q.onsuccess=()=>{
 def check(n, ok, d=''): res.append(ok); print(('PASS ' if ok else 'FAIL ') + n + (f'  — {d}' if d else ''), flush=True)
 def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
 HOOK = """localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('ibClosed','true');localStorage.setItem('testNoAlert','1');
+window.__ctxs = []; const _AC = window.AudioContext; window.AudioContext = class extends _AC { constructor(...a) { super(...a); window.__ctxs.push(this); } };
 window.__osc = 0; const _c = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function () { window.__osc++; return _c.call(this); };"""
 n = lambda pg: pg.evaluate('window.__osc')
 with sync_playwright() as pw:
@@ -36,6 +37,31 @@ with sync_playwright() as pw:
     pg.goto(URL); pg.wait_for_timeout(1500); pg.click('[data-mode=trade]'); pg.wait_for_timeout(600)
     a = n(pg); pg.click('[data-act=order]'); pg.wait_for_timeout(300); confirm(pg); pg.wait_for_timeout(2500)
     check('S6 꺼두면 소리 안 남', n(pg) - a == 0, str(n(pg) - a))
+    # 아이폰: 화면을 껐다 켜면 소리 장치가 'interrupted'(멈춤) → 터치하면 다시 깨워야 함
+    for _ in range(3): pg.click('[data-mode=trade]'); pg.wait_for_timeout(100)
+    pg.goto(URL + '#settings'); pg.wait_for_timeout(500)
+    pg.click('[data-act=sfx]'); pg.wait_for_timeout(300)  # 꺼짐 → 켜짐 25%
+    pg.goto(URL); pg.wait_for_timeout(1500)
+    pg.click('[data-mode=trade]'); pg.wait_for_timeout(300)
+    r = pg.evaluate('''() => { const c = window.__ctxs[window.__ctxs.length - 1]; if (!c) return 'no ctx';
+      window.__res = 0; const _r = c.resume.bind(c); c.resume = () => { window.__res++; return _r(); };
+      Object.defineProperty(c, 'state', { configurable: true, get: () => 'interrupted' }); return 'ok'; }''')
+    pg.click('[data-mode=office]'); pg.wait_for_timeout(300)
+    check('S8 멈춤(interrupted) 상태에서 터치하면 다시 깨움', r == 'ok' and pg.evaluate('window.__res') >= 1, f"{r} resume {pg.evaluate('window.__res')}")
+    # 백그라운드에 다녀오면 예전 장치는 닫고 다음 터치 때 새로 만들어 소리를 냄
+    k0 = pg.evaluate('window.__ctxs.length')
+    pg.evaluate('''() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange'));
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); }''')
+    pg.wait_for_timeout(200)
+    old_state = pg.evaluate('(() => { const c = window.__ctxs[window.__ctxs.length - 1]; delete c.state; return c.state; })()')
+    pg.click('[data-mode=trade]'); pg.wait_for_timeout(300)
+    k1 = pg.evaluate('window.__ctxs.length')
+    st = pg.evaluate('window.__ctxs[window.__ctxs.length - 1].state')
+    p = pg.evaluate(IDB, 'paper')['pos']['BTCUSDT']
+    a = n(pg); m.price('BTCUSDT', round(p['tp'] + 5, 1)); pg.wait_for_timeout(2500)
+    check('S9 백그라운드에서 돌아오면 새 소리 장치 + 익절 소리', old_state == 'closed' and k1 == k0 + 1 and st == 'running' and n(pg) - a >= 4, f'old {old_state} · 장치 {k0}→{k1} · {st} · 소리 {n(pg) - a}')
+    pg.goto(URL + '#settings'); pg.wait_for_timeout(500)
+    check('S10 설정에 아이폰 무음 모드 안내', '무음 모드' in pg.inner_text('#settings-body'))
     check('S7 오류 없음', not errs, str(errs[:2]))
     b.close()
 srv.shutdown()

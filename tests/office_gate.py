@@ -47,6 +47,7 @@ def setup(b, settings=None, bear=False, extra_init=''):
         a = {**{'source': 'rule', 'follow': 'off', 'symbols': ['BTCUSDT'], 'maxSymbols': 3, 'lev': 20, 'firstPct': 10, 'tpPct': 10, 'maxTrades': 20, 'hours': 12, 'skipWeak': False, 'btcAlign': False, 'officeConfirm': 1, 'officeMinConf': 50, 'autoSl': True, 'slAfterStage': 4, 'slDistPct': 90, 'rsiLow': 30, 'rsiHigh': 70, 'maxMovePct': 1,
                   'dca': [{'stage': 2, 'lossPct': 25, 'cond': 'rsi', 'forcePct': 40, 'sizePct': 15}, {'stage': 3, 'lossPct': 40, 'cond': 'bb', 'forcePct': 60, 'sizePct': 33}, {'stage': 4, 'lossPct': 60, 'cond': 'bb', 'forcePct': 80, 'sizePct': 50}]},
              **settings.get('auto', {})}
+        a = {k: v for k, v in a.items() if v is not None}  # None = 저장 안 된 칸(기본값을 씀)
         put(pg, 'settings', {'auto': a, 'pro': {**{'on': False, 'levByWeather': {'clear': 25, 'cloudy': 20, 'storm': 10}, 'stormFirstCut': 30}, **settings.get('pro', {})}})
         pg.reload(); pg.wait_for_timeout(1500)
     pg.click('[data-mode=trade]'); pg.wait_for_timeout(600)
@@ -97,7 +98,19 @@ with sync_playwright() as pw:
     # 설정 화면에 두 칸
     pg.goto(URL + '#auto'); pg.wait_for_timeout(1200)
     check('G7 설정에 회의 진입 확신도·연속 판정 칸', pg.query_selector('#f-oconf') is not None and pg.query_selector('#f-ocnt') is not None)
-    check('G8 오류 없음', not errs and not errs2, str((errs + errs2)[:2]))
+    ctx.close()
+    # 기본값(설정에 연속 판정 칸이 저장 안 됨) = 판정 한 번이면 진입
+    m, ctx, pg, errs3 = setup(b, {'auto': {'source': 'office', 'tf': '5', 'maxTrades': 10, 'follow': 'off', 'officeConfirm': None, 'officeMinConf': 65}}, bear=True)
+    card = txt(pg, '#autocard')
+    check('G9 기본: 오토 설명에 "연속" 없음', '회의 확신 65%↑' in card and '번 연속' not in card, card[:200])
+    start_auto(pg)
+    cur = m.last(); m.bar('BTCUSDT', cur + 3, cur); pg.wait_for_timeout(4000)
+    p = ppos(pg); tags = idb(pg, 'tags') or []
+    check('G10 기본: 첫 SHORT 판정(65%↑)에 바로 진입', p and p['side'] == 'short' and tags and tags[-1].get('votes') == 1, str(logs(pg)[:3]))
+    pg.click('[data-act=autostop]'); pg.wait_for_timeout(500)
+    pg.goto(URL + '#auto'); pg.wait_for_timeout(1200)
+    check('G11 기본: 설정 칸 값 1', pg.input_value('#f-ocnt') == '1', pg.input_value('#f-ocnt'))
+    check('G8 오류 없음', not errs and not errs2 and not errs3, str((errs + errs2 + errs3)[:2]))
     b.close()
 srv.shutdown()
 n = len(results); ok = sum(1 for r in results if r[1])
