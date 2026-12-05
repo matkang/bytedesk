@@ -18,6 +18,8 @@
   - 자리 밖 사람은 act에서 `{code:'full'}` → 앱이 로그아웃하고 이 기기에서만 쓰기로.
   - 사용자 목록 API가 잠깐 안 되면 마지막 목록(없으면 모두 허용)으로 — 자리 확인 때문에 실전이 멈추지 않게.
 - 관리자 감시: `app_secret.tick_stat`(JSON: 마지막 1분 처리 ms·사람 수·밀린 수·연속 오류) · 느리면 관리자(맨 처음 계정) 텔레그램 · 같은 사람 5분 연속 오류면 그 사람+관리자 · 관리자 텔레그램 `/admin` → 가입자·자리·오토·실전 키·처리 시간·오류·앱 코드·백업.
+- 새 버전 안전장치: 새 앱 코드는 쓰기 전 시험 계산 · 1분 처리 5번 성공 = `app_secret.good_commit` · 새 커밋에서 모두 오류 5번 연속 → good_commit으로 되돌림 + `app_secret.bad_commit` + 관리자 텔레그램(`/health`의 `good`·`rolled`).
+- 하루 손실 한도 = 사용자 설정 `auto.dayLossPct`(5~50%, 상한 50%).
 - 실전 키 상태 `kv.keyinfo` {expires, chk, warnDay, fail}: 6시간마다 바이비트 `query-api`로 만료일 확인 → 7일 안이면 하루 한 번 알림. 10003/33004 거절 3분 연속 → 오토 끔 + `live_key.enabled=false` + `livesrv.err` + 텔레그램. 새 키를 맡기면 keyinfo 초기화.
 - 계정 삭제(`deleteMe`): `live_key` 먼저 지우고 Auth 계정 삭제 → 모든 표가 `ON DELETE CASCADE`로 같이 지워짐.
 - Google 켜는 법(대시보드에서 직접):

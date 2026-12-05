@@ -71,10 +71,14 @@ async function syncClock(base) {
   } catch { /* 시계 맞추기 실패는 무시 */ }
 }
 
-async function publicGet(base, path, params = {}) {
+// 바이비트 '요청이 너무 많아요'(10006): 잠깐 쉬고 다시(조회만 · 최대 2번). 서버는 다른 서비스와 같은 주소를 나눠 써서 가끔 걸림
+export const RATE_LIMIT = 10006;
+export const rateWait = (n) => new Promise((r) => setTimeout(r, 700 * (n + 1) + Math.random() * 500));
+async function publicGet(base, path, params = {}, tries = 0) {
   const qs = new URLSearchParams(params).toString();
   const r = await fetch(`${base}${path}${qs ? `?${qs}` : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
   const j = await r.json();
+  if (j.retCode === RATE_LIMIT && tries < 2) { await rateWait(tries); return publicGet(base, path, params, tries + 1); }
   if (j.retCode !== 0) throw new BybitError(j.retCode, j.retMsg, path);
   return j.result;
 }
@@ -165,7 +169,7 @@ export function createClient(key) {
   const base = env.rest;
   let synced = false;
 
-  async function call(method, path, params = {}, retry = true) {
+  async function call(method, path, params = {}, retry = true, tries = 0) {
     if (!synced) { await syncClock(base); synced = true; }
     const ts = String(now());
     let qs = '';
@@ -186,8 +190,9 @@ export function createClient(key) {
     const j = await r.json();
     if (j.retCode === 10002 && retry) { // 시계 어긋남 → 한 번 다시
       await syncClock(base);
-      return call(method, path, params, false);
+      return call(method, path, params, false, tries);
     }
+    if (j.retCode === RATE_LIMIT && method === 'GET' && tries < 2) { await rateWait(tries); return call(method, path, params, retry, tries + 1); } // 조회만 다시(주문은 다음 처리 때)
     if (j.retCode !== 0) throw new BybitError(j.retCode, j.retMsg, path);
     return j.result;
   }

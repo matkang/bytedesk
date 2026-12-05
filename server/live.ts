@@ -1,6 +1,6 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
 // 실전 24시간: 형이 맡긴 실전 키로 서버가 1분마다 실전 오토를 돌리고, 실전 진입·종료를 텔레그램으로 알림.
-// 안전장치: 5개 코인만 · 레버리지 상한(앱 strategy.LIMITS, 기본 25배) · 한 번 증거금 잔고의 50%까지 · 하루 손실 50%면 멈춤 · 텔레그램 /stop
+// 안전장치: 5개 코인만 · 레버리지 상한(앱 strategy.LIMITS) · 한 번 증거금 잔고의 50%까지 · 하루 손실 한도(설정 5~50%)면 멈춤 · 텔레그램 /stop
 import { rest, loadKv, saveKv, prime, snapshot, getNotify, putNotify, tgSend, putTrades, fillTickers, sealServer, openServer } from './core.ts';
 
 export const ALLOWED = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'];
@@ -155,10 +155,13 @@ export async function processLive(uid: string, M: any, makeCtx: (S: any, M: any)
   const dayPnl = hist.filter((h: any) => h.at >= since).reduce((a: number, h: any) => a + (Number(h.pnl) || 0), 0) + (uplNow - (g.upl0 || 0));
   const run = S.run && S.run.on && S.run.env === 'live' && S.run.runner === 'server' ? S.run : null;
   let note: any = { watch: true, dayPnl };
+  // 한도는 사용자가 정한 값(설정 '하루 손실 한도', 5~50%) · 서버 상한 50%
+  const lim = Math.min(DAY_LOSS, Math.max(0.05, (Number(S.settings.auto && S.settings.auto.dayLossPct) || DAY_LOSS * 100) / 100));
+  const limTxt = `${Math.round(lim * 100)}%`;
   if (run) {
-    if (dayPnl <= -g.start * DAY_LOSS) {
-      await engine.stop(`하루 손실 한도(50%) — 오늘 매매 손익 ${sgn(dayPnl)} USDT(오늘 시작 잔고 ${fmtN(g.start)}의 50% = ${fmtN(g.start * DAY_LOSS)})`);
-      if (n && n.tg_chat) await tgSend(n, `🛑 [실전] 하루 손실 한도 50%에 닿아 오토를 멈췄어요 · 오늘 매매 손익 ${sgn(dayPnl)} USDT(시작 잔고 ${fmtN(g.start)}의 절반). 출금·입금은 손실로 안 쳐요`);
+    if (dayPnl <= -g.start * lim) {
+      await engine.stop(`하루 손실 한도(${limTxt}) — 오늘 매매 손익 ${sgn(dayPnl)} USDT(오늘 시작 잔고 ${fmtN(g.start)}의 ${limTxt} = ${fmtN(g.start * lim)})`);
+      if (n && n.tg_chat) await tgSend(n, `🛑 [실전] 하루 손실 한도 ${limTxt}에 닿아 오토를 멈췄어요 · 오늘 매매 손익 ${sgn(dayPnl)} USDT(시작 잔고 ${fmtN(g.start)}의 ${limTxt}). 출금·입금은 손실로 안 쳐요`);
       note = { stopped: 'dayloss' };
     } else {
       const syms = [...new Set([...run.symbols, ...S.positions.map((p: any) => p.symbol)])].filter((x) => ALLOWED.includes(x));
@@ -166,9 +169,10 @@ export async function processLive(uid: string, M: any, makeCtx: (S: any, M: any)
       const ctx = makeCtx(S, M);
       await Promise.all(run.symbols.map(async (sym: string) => { try { await ctx.prep(sym); } catch { /* 이번엔 건너뜀 */ } }));
       engine.init({ refresh, meetingFor: ctx.meetingFor, barsFor: ctx.barsFor, officePlan: ctx.officePlan }, false);
-      try { await engine.serverTick(); } catch (e) { await state.log('err', null, `[서버 실전] ${String(e && e.message || e)}`); }
+      let engineErr = '';
+      try { await engine.serverTick(); } catch (e) { engineErr = String(e && e.message || e); await state.log('err', null, `[서버 실전] ${engineErr}`); }
       await refresh();
-      note = { auto: true };
+      note = engineErr ? { auto: true, engineErr } : { auto: true };
     }
   }
   // 끝난 거래 기록(1분마다)

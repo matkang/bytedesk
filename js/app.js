@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.1.1';
+const VERSION = '3.1.2';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1048,6 +1048,7 @@ function renderAuto() {
     body = `<p class="st on">⚡ 오토 모드 중 — ${S.run.symbols.map(short).join('·')} · ${TF_NAME[a.tf || '5']}</p>
       ${elsewhere ? `<p class="dim small">📱 ${esc(S.run.deviceName || '다른 기기')}에서 돌리는 중 — 이 기기는 보기만 해요. 그 기기가 3분 넘게 꺼져 있으면 이 기기가 이어받아요(이 앱이 켜져 있을 때).</p>` : S.run.env === 'live' && S.run.runner !== 'server' ? '<p class="dim small">📱 실전 오토는 이 기기가 돌려요 — 앱을 꺼 두면 멈춰 있다가, 다른 기기가 켜져 있으면 그 기기가 이어받아요.</p>' : ''}
       <p class="dim">오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + trades.length}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${trades.length}) · 횟수는 매일 0시에 새로 · 남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분${pro ? ' · 프로 모드' : ''}</p>
+      ${S.run.pauseUntil && S.run.pauseUntil > Date.now() ? `<p class="warn" id="brake-on">⏸ 손실 브레이크 — 한국 시간 ${new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16)}까지 새 진입을 쉬어요(열린 포지션 관리는 계속)</p>` : ''}
       <p class="dim">${autoSummary(a)}</p>
       ${a.btcAlign !== false && engine.marketNow() !== undefined ? `<p class="dim small">BTC 흐름(15분봉): ${engine.marketNow() === 'up' ? '오름 → 롱만 들어가요' : engine.marketNow() === 'down' ? '내림 → 숏만 들어가요' : '애매함 → 양쪽 다 봐요'}</p>` : ''}
       ${trades.length ? `<p>${trades.map(([s, t]) => `${short(s)} ${t.side === 'long' ? '롱' : '숏'} ${t.stage}차`).join(' · ')}</p>` : '<p class="dim">신호 기다리는 중</p>'}
@@ -1261,7 +1262,7 @@ const RENDER = {
     }
     // ☁ 24시간 서버 실전(서버가 풀 수 있게 맡김)
     const ls = cl ? cloud.liveSrv() : null;
-    const SAFE = '<ul class="dim small safe-list"><li>BTC·ETH·SOL·XRP·DOGE만 주문</li><li>레버리지 30배까지</li><li>한 번 진입 증거금은 잔고의 50%까지</li><li>하루 매매 손실(끝난 거래 + 열린 포지션 손익)이 그날 시작 잔고의 50%에 닿으면 오토를 멈춤 · 출금·입금은 손실로 안 셈</li><li>텔레그램 봇에 /stop → 오토 멈춤 + 서버가 키 사용 중지 · /status → 지금 상태</li></ul>';
+    const SAFE = `<ul class="dim small safe-list"><li>BTC·ETH·SOL·XRP·DOGE만 주문</li><li>레버리지 30배까지</li><li>한 번 진입 증거금은 잔고의 50%까지</li><li>하루 매매 손실(끝난 거래 + 열린 포지션 손익)이 그날 시작 잔고의 ${Math.min(50, S.settings.auto.dayLossPct ?? 50)}%에 닿으면 오토를 멈춤(오토 설정 → 손실 브레이크에서 5~50%) · 출금·입금은 손실로 안 셈</li><li>텔레그램 봇에 /stop → 오토 멈춤 + 서버가 키 사용 중지 · /status → 지금 상태</li></ul>`;
     let srvCard = '';
     if (cl && (S.key || vb)) {
       if (ls && ls.on) {
@@ -1291,7 +1292,7 @@ const RENDER = {
           if ($('#srvpw')) { const pw = $('#srvpw').value; if (!pw) { toast(`${lockName()}를 넣어주세요`, true); return true; } const d = await kv.unseal(pw, cloud.vault()); apiKey = d.apiKey; secret = d.secret; }
           else { secret = $('#srvsec').value; apiKey = S.key && S.key.apiKey; if (!secret || !apiKey) { toast('API Secret을 넣어주세요', true); return true; } }
         } catch (err) { toast(err.message, true); return true; }
-        if (!(await confirmSheet('실전 키를 서버에 맡길까요?', ['서버가 이 키로 24시간 실전 주문을 낼 수 있게 돼요.', '서버가 풀 수 있게 보관하는 거라 서버 관리자도 기술적으로 이 키를 쓸 수 있는 상태가 돼요(출금 권한은 막혀 있어요). Supabase 계정이나 관리 키가 새면 이 키도 위험해져요.', '매매 결과(손실 포함)는 내 책임이에요.', '안전장치: 5개 코인만 · 레버리지 30배까지 · 한 번 증거금 잔고 50%까지 · 하루 손실 50%면 멈춤 · 텔레그램 /stop', '언제든 "서버에서 키 지우기"로 되돌릴 수 있어요.'], '맡기기', true))) return true;
+        if (!(await confirmSheet('실전 키를 서버에 맡길까요?', ['서버가 이 키로 24시간 실전 주문을 낼 수 있게 돼요.', '서버가 풀 수 있게 보관하는 거라 서버 관리자도 기술적으로 이 키를 쓸 수 있는 상태가 돼요(출금 권한은 막혀 있어요). Supabase 계정이나 관리 키가 새면 이 키도 위험해져요.', '매매 결과(손실 포함)는 내 책임이에요.', `안전장치: 5개 코인만 · 레버리지 30배까지 · 한 번 증거금 잔고 50%까지 · 하루 손실 ${Math.min(50, S.settings.auto.dayLossPct ?? 50)}%면 멈춤 · 텔레그램 /stop`, '언제든 "서버에서 키 지우기"로 되돌릴 수 있어요.'], '맡기기', true))) return true;
         let ok = false;
         await guard(async () => {
           await cloud.command([{ op: 'liveKeyPut', apiKey, secret }]);
@@ -1486,6 +1487,12 @@ const RENDER = {
         <label class="field sw"><span>추세 반대(약한) 신호 건너뛰기</span><input type="checkbox" id="f-weak" ${a.skipWeak ? 'checked' : ''}></label>
         <label class="field sw"><span>BTC 흐름과 같은 방향만(5개 코인이 같이 움직여서)</span><input type="checkbox" id="f-btcalign" ${a.btcAlign !== false ? 'checked' : ''}></label>
       </section>
+      <section class="card" id="lossbrake"><div class="card-h"><b>손실 브레이크</b></div>
+        ${num('f-lstreak', '연속 손실', a.lossStreak ?? 3, 0, 10, 1, '번이면 쉬기')}
+        ${num('f-lpause', '쉬는 시간', a.lossPauseH ?? 2, 1, 48, 1, '시간')}
+        ${num('f-dayloss', '하루 손실 한도(실전 서버)', a.dayLossPct ?? 50, 5, 50, 5, '% 잔고')}
+        <p class="dim small">연속 손실: 오토가 연달아 이만큼 손실로 끝나면 정한 시간 동안 <b>새 진입만</b> 쉬어요(열린 포지션 관리는 계속). 0 = 안 씀. 하루 손실 한도: 오늘 매매 손익이 오늘 시작 잔고의 이만큼 손실이면 서버 실전 오토를 멈춰요(최대 50%, 출금·입금은 손실 아님).</p>
+      </section>
       <section class="card"><div class="card-h"><b>추가 진입 (물타기)</b></div>
         <p class="dim">증거금 대비 손실이 기준 이상이고 조건이 맞으면 더 넣어요. 강제 기준을 넘으면 조건 없이 넣어요.</p>
         <table class="dca"><thead><tr><th></th><th>손실 기준</th><th>조건</th><th>강제</th><th>비중(잔고)</th></tr></thead><tbody>
@@ -1561,7 +1568,7 @@ const RENDER = {
         S.settings = {
           auto: {
             ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, follow: fol, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
-            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeConfirm: Math.round(n('f-ocnt', 1, 4)), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 1, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
+            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 1, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
           },

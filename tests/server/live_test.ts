@@ -7,6 +7,9 @@ let ADMIN_USERS: any[] = [];
 let ADMIN_DOWN = false; // 사용자 목록 API 장애 흉내
 const FAKE_COMMIT = 'c0ffee'.padEnd(40, '0');
 const UID = 'u1';
+const [C_A, C_B, C_C, BROKEN] = ['a', 'b', 'c', 'd'].map((x) => x.repeat(40));
+const LOCALS = [C_A, C_B, C_C, BROKEN];
+let PIN = C_A;
 const TG: string[] = [];
 let tgUpdates: any[] = [];
 const BB = { equity: 1000, pos: [] as any[], orders: [] as any[], tpsl: [] as any[], lev: [] as any[], closed: [] as any[], authFail: false, expiredAt: null as string | null };
@@ -16,7 +19,7 @@ function filt(rows: any[], q: URLSearchParams) {
   return rows.filter((r) => { for (const [k, v] of q) { if (['select', 'order', 'limit', 'on_conflict'].includes(k)) continue; const m = v.match(/^(eq|gte|lt|in)\.(.*)$/); if (!m) continue; const [, op, val] = m; const x = String(r[k]);
     if (op === 'eq' && x !== val) return false; if (op === 'gte' && Number(r[k]) < Number(val)) return false; if (op === 'lt' && Number(r[k]) >= Number(val)) return false; if (op === 'in' && !val.replace(/[()]/g, '').split(',').includes(x)) return false; } return true; });
 }
-const PK: Record<string, string[]> = { kv: ['user_id', 'key'], live_key: ['user_id'], notify: ['user_id'], trades: ['user_id', 'mode', 'sym', 'at'], app_versions: ['commit'] };
+const PK: Record<string, string[]> = { kv: ['user_id', 'key'], live_key: ['user_id'], notify: ['user_id'], trades: ['user_id', 'mode', 'sym', 'at'], app_versions: ['commit'], app_secret: ['key'] };
 let bars: any[] = []; let t0 = Math.floor(Date.now() / 300e3) * 300e3 - 1000 * 300e3; let px = 60000;
 for (let i = 0; i < 1000; i++) { const o = px; px = px * (1 - 0.0004 + Math.sin(i / 9) * 0.002); bars.push([String(t0 + i * 300e3), String(o), String(Math.max(o, px) * 1.001), String(Math.min(o, px) * 0.999), String(px), '10', '600000']); }
 globalThis.fetch = async (input: any, init: any = {}) => {
@@ -31,6 +34,16 @@ globalThis.fetch = async (input: any, init: any = {}) => {
     return J({ users: ADMIN_USERS.slice((pg - 1) * per, pg * per) });
   }
   if (url.host === 'data.jsdelivr.com') return J({ files: [{ name: '/js/app.js' }, { name: '/index.html' }, { name: '/server/core.ts' }, { name: '/tests/full.py' }, { name: '/icons/icon-192.png' }] });
+  // 시험용 커밋들: 이 기기의 파일을 그대로(BROKEN은 analyze가 오류)
+  const lc = url.host === 'cdn.jsdelivr.net' && url.pathname.match(/@([0-9a-f]{40})\/(.+)$/);
+  if (lc && LOCALS.includes(lc[1])) {
+    try {
+      let t = Deno.readTextFileSync(new URL(`../../${lc[2]}`, import.meta.url));
+      if (lc[1] === BROKEN && lc[2] === 'js/strategy.js') t = t.replace('export function analyze(bars, cfg = DEFAULTS.auto, htf = null) {', "export function analyze(bars, cfg = DEFAULTS.auto, htf = null) { throw new Error('boom');");
+      return new Response(t);
+    } catch { return new Response('nf', { status: 404 }); }
+  }
+  if (url.host === 'matkang.github.io' || url.host === 'raw.githubusercontent.com') return J({ commit: PIN });
   if (url.host === 'cdn.jsdelivr.net' && url.pathname.includes(FAKE_COMMIT)) return new Response(url.pathname.endsWith('app.js') ? "const VERSION = '9.9.9';" : 'x');
   if (url.host === 'sb.test') {
     const tbl = url.pathname.replace('/rest/v1/', '');
@@ -176,6 +189,20 @@ BB.closed = [{ symbol: 'ETHUSDT', side: 'Buy', qty: '1', avgEntryPrice: '3000', 
 TG.length = 0; const nOrd = BB.orders.length;
 r = await live.processLive(UID, M, makeCtx);
 ok('L15 오늘 매매 손실이 시작 잔고의 50% 넘으면 오토 멈춤 + 알림, 주문 없음', r.stopped === 'dayloss' && kv('run').on === false && TG.some((t) => t.includes('하루 손실 한도') && t.includes('-520')) && BB.orders.length === nOrd, JSON.stringify(r) + JSON.stringify(TG));
+// 하루 손실 한도를 직접 정함(20%) → 250 손실이면 멈춤(50%였으면 안 멈춤)
+setKv('settings', { auto: { dayLossPct: 20 } });
+setKv('run', { on: true, startedAt: Date.now(), until: Date.now() + 3600e3, maxTrades: 10, symbols: ['BTCUSDT'], count: 0, env: 'live', runner: 'server', trades: {} });
+BB.equity = 1000; BB.closed = [{ symbol: 'ETHUSDT', side: 'Buy', qty: '1', avgEntryPrice: '3000', avgExitPrice: '3250', closedPnl: '-250', leverage: '10', updatedTime: String(Date.now() + 1000) }];
+TG.length = 0;
+r = await live.processLive(UID, M, makeCtx);
+ok('L15b 하루 손실 한도 20%로 정하면 -250(25%)에서 멈춤 + 20% 알림', r.stopped === 'dayloss' && kv('run').on === false && TG.some((t) => t.includes('하루 손실 한도 20%')), JSON.stringify(r) + JSON.stringify(TG));
+setKv('settings', { auto: { dayLossPct: 90 } });
+setKv('run', { on: true, startedAt: Date.now(), until: Date.now() + 3600e3, maxTrades: 10, symbols: ['BTCUSDT'], count: 0, env: 'live', runner: 'server', trades: {} });
+BB.closed = [{ symbol: 'ETHUSDT', side: 'Buy', qty: '1', avgEntryPrice: '3000', avgExitPrice: '3510', closedPnl: '-510', leverage: '10', updatedTime: String(Date.now() + 1000) }];
+TG.length = 0;
+r = await live.processLive(UID, M, makeCtx);
+ok('L15c 90%로 적어도 서버 상한 50%에서 멈춤', r.stopped === 'dayloss' && TG.some((t) => t.includes('하루 손실 한도 50%')), JSON.stringify(r) + JSON.stringify(TG));
+setKv('settings', {});
 BB.equity = 1000; BB.closed = [];
 // ⑥ 텔레그램 /stop
 setKv('run', { on: true, startedAt: Date.now(), until: Date.now() + 3600e3, maxTrades: 10, symbols: ['BTCUSDT'], count: 0, env: 'live', runner: 'server', trades: {} });
@@ -257,5 +284,26 @@ const row9 = DB.app_versions[0] || {};
 ok('L24 버전 백업: 앱·서버 파일 보관 · 테스트·그림 제외 · 버전 번호', /saved 9\.9\.9/.test(r9) && row9.version === '9.9.9' && Object.keys(row9.files || {}).sort().join() === 'index.html,js/app.js,server/core.ts', `${r9} ${JSON.stringify(Object.keys(row9.files || {}))}`);
 r9 = await core.backupVersion(FAKE_COMMIT);
 ok('L25 같은 버전은 다시 안 올림', r9 === 'known' && DB.app_versions.length === 1, r9);
+// ⑩ 새 버전 안전장치: 시험 계산 · 자동 되돌림
+let MM = await core.mods();
+ok('V1 server.json 커밋의 앱 코드를 받아 씀(시험 계산 통과)', MM.commit === C_A && MM.how === 'remote', MM.commit + ' ' + core.modsErr);
+let bad = ''; try { await core.loadCommit(BROKEN); } catch (e) { bad = String(e.message); }
+ok('V2 계산 중 오류 나는 코드는 아예 안 씀', /시험 계산 실패: boom/.test(bad), bad);
+for (let i = 0; i < 5; i++) await core.tickHealth(true, false, '');
+ok('V3 1분 처리 5번 성공 → 잘 도는 버전으로 기억', (DB.app_secret.find((r) => r.key === 'good_commit') || {}).value === C_A);
+PIN = C_B; core.recheckSoon(); MM = await core.mods();
+ok('V4 새 커밋으로 바꿈', MM.commit === C_B);
+let rb = null;
+for (let i = 0; i < 4; i++) rb = await core.tickHealth(false, true, 'TypeError: x is not a function');
+ok('V5 모두 오류 4번까지는 그대로', rb === null && (await core.mods()).commit === C_B);
+rb = await core.tickHealth(false, true, 'TypeError: x is not a function');
+MM = await core.mods();
+ok('V6 5번 연속 모두 오류 → 잘 돌던 버전으로 되돌림 · 되돌린 커밋 기록', rb && rb.bad === C_B && rb.to === C_A && MM.commit === C_A && (DB.app_secret.find((r) => r.key === 'bad_commit') || {}).value === C_B, JSON.stringify(rb));
+core.recheckSoon(); MM = await core.mods();
+ok('V7 server.json이 그대로(되돌린 커밋)면 다시 안 감', MM.commit === C_A);
+for (let i = 0; i < 7; i++) rb = await core.tickHealth(false, true, 'Bybit 장애');
+ok('V8 잘 돌던 버전에서 오류(바이비트 장애 등)는 되돌리지 않음', rb === null && (await core.mods()).commit === C_A);
+PIN = C_C; core.recheckSoon(); MM = await core.mods();
+ok('V9 고친 새 커밋을 올리면 다시 따라감', MM.commit === C_C);
 console.log(`\n총 ${pass + fail}개 중 통과 ${pass}개`);
 Deno.exit(0);

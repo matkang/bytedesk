@@ -148,10 +148,46 @@ export async function loadCommit(commit: string) {
   const req = (f: string) => { if (!reg[f]) throw new Error(`${f}.js 순서 문제`); return reg[f]; };
   ORDER.forEach((n, i) => { reg[n] = Object.freeze(toFactory(srcs[i])(req)); });
   for (const k of ['serverTick', 'init']) if (typeof reg.engine[k] !== 'function') throw new Error(`engine.${k} 없음`);
+  smokeTest(reg);
   return { commit, how: 'remote', store: reg.store, state: reg.state, strategy: reg.strategy, bybit: reg.bybit, paper: reg.paper, engine: reg.engine, analysis: reg.analysis, market: reg.bybit.createMarket('live') };
 }
+// 새 앱 코드를 쓰기 전 가짜 봉으로 한 번 돌려봄(계산 중 오류가 나는 코드는 아예 안 씀)
+function smokeTest(reg: Record<string, any>) {
+  const cfg = reg.strategy.merge(null).auto;
+  const bars = Array.from({ length: 400 }, (_, i) => { const c = 100 + Math.sin(i / 9) * 4 + i * 0.01; return { t: i * 300e3, o: c - 0.3, h: c + 0.8, l: c - 0.8, c, v: 1000 + (i % 7) * 50 }; });
+  try {
+    if (!reg.strategy.analyze(bars, cfg)) throw new Error('분석 결과 없음');
+    reg.analysis.meeting('BTCUSDT', { b5: bars, b15: bars, b60: bars, oi: null, ratio: null, fng: null, ticker: { last: bars[399].c } }, cfg);
+  } catch (e) { throw new Error(`시험 계산 실패: ${String((e as Error).message || e)}`); }
+}
+
 let M: any = M0;
 let pinAt = 0;
+// ── 새 버전 안전장치: 새 앱 코드에서 1분 처리가 모두 오류로 5번 연속이면, 마지막으로 잘 돌던 버전으로 자동 되돌림
+//    잘 돈 버전 = 1분 처리 5번 성공한 커밋(app_secret 'good_commit') · 되돌린 커밋은 'bad_commit'(새 커밋을 올리면 풀림)
+export const GOOD_TICKS = 5;
+export const BAD_TICKS = 5;
+export const code = { ok: 0, bad: 0, good: '' as string, rolled: null as null | { bad: string; to: string; at: number; why: string } };
+export async function tickHealth(anyOk: boolean, allFailed: boolean, why: string) {
+  if (anyOk) {
+    code.bad = 0; code.ok += 1;
+    if (code.ok >= GOOD_TICKS && code.good !== M.commit) { try { await putSecret('good_commit', M.commit); code.good = M.commit; } catch { /* 다음에 */ } }
+    return null;
+  }
+  if (!allFailed) return null;
+  code.bad += 1;
+  if (code.bad < BAD_TICKS) return null;
+  let good = code.good;
+  try { good = (await secret('good_commit')) || good; } catch { /* 메모리 값 */ }
+  if (!good || good === M.commit) { code.bad = 0; return null; } // 되돌릴 버전이 없거나 이미 잘 돌던 버전 → 코드 문제 아님(바이비트·DB 장애)
+  const bad = M.commit;
+  try { M = good === BUNDLED ? M0 : await loadCommit(good); } catch { code.bad = 0; return null; } // 잘 돌던 버전도 못 받으면 그대로
+  failed[bad] = Date.now();
+  try { await putSecret('bad_commit', bad); } catch { /* 기록 실패해도 이 서버는 되돌린 채로 */ }
+  code.ok = 0; code.bad = 0;
+  code.rolled = { bad, to: M.commit, at: Date.now(), why: why.slice(0, 200) };
+  return code.rolled;
+}
 let failed: Record<string, number> = {};
 export let modsErr = '';
 async function pickMods() {
@@ -162,11 +198,17 @@ async function pickMods() {
       if (r.ok) { const j = await r.json(); if (j && /^[0-9a-f]{40}$/.test(j.commit)) { want = j.commit; break; } }
     } catch { /* 다음 주소로 · 다 못 받으면 쓰던 것 그대로 */ }
   }
+  // 자동으로 되돌린 커밋이면 그 대신 마지막으로 잘 돌던 커밋(새 커밋을 올리면 다시 따라감)
+  try {
+    const bad = await secret('bad_commit');
+    if (bad && want === bad) { const good = await secret('good_commit'); if (good) { code.good = good; want = good; } else want = M.commit === bad ? BUNDLED : M.commit; }
+  } catch { /* 읽기 실패 → 그대로 */ }
   if (want === M.commit) return;
   if (want === BUNDLED) { M = M0; return; }
   if (failed[want] && Date.now() - failed[want] < 30 * 60e3) return;
-  try { M = await loadCommit(want); modsErr = ''; } catch (e) { failed[want] = Date.now(); modsErr = String((e as Error).message || e); }
+  try { M = await loadCommit(want); modsErr = ''; code.ok = 0; code.bad = 0; } catch (e) { failed[want] = Date.now(); modsErr = String((e as Error).message || e); }
 }
+export function recheckSoon() { pinAt = 0; } // 다음 mods()에서 바로 server.json 다시 봄(시험·관리용)
 export async function mods() {
   if (Date.now() - pinAt < 5 * 60e3) return M;
   pinAt = Date.now();

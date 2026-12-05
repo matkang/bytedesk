@@ -10,6 +10,9 @@ const POLL = 4000;
 
 let sess = store.lsGet('cloudSess', null); // { access, refresh, exp, email, via: 'google' | 'email' }
 let revs = {};
+let cache = {}; // 서버 칸 key → { value, rev, at } (바뀐 칸만 다시 받으려고)
+let fullAt = 0;
+const FULL = 5 * 60e3; // 5분마다 한 번은 전부 받음(혹시 놓친 게 있어도 바로잡게)
 let applying = false;
 let hooks = { applied: async () => {}, status: () => {} };
 let pollTimer = null;
@@ -99,6 +102,7 @@ export function logout() {
   store.lsSet('cloudSess', null);
   clearInterval(pollTimer);
   revs = {};
+  cache = {}; fullAt = 0;
   hooks.status();
 }
 
@@ -135,9 +139,27 @@ export async function pull() {
   if (!sess || busy) return;
   busy = true;
   try {
-    const rows = await http('/rest/v1/kv?select=key,value,rev', { auth: true });
+    // 데이터 아끼기: 먼저 칸 이름·번호(rev)·고친 시각만 받고, 바뀐 칸만 내용까지 받음
+    const row = (r) => ({ value: r.value, rev: r.rev, at: r.updated_at });
+    if (Date.now() - fullAt > FULL) {
+      const rows = await http('/rest/v1/kv?select=key,value,rev,updated_at', { auth: true });
+      cache = {};
+      for (const r of rows || []) cache[r.key] = row(r);
+      fullAt = Date.now();
+    } else {
+      const heads = (await http('/rest/v1/kv?select=key,rev,updated_at', { auth: true })) || [];
+      const want = heads.filter((h) => h.updated_at == null || !cache[h.key] || cache[h.key].rev !== h.rev || cache[h.key].at !== h.updated_at).map((h) => h.key);
+      const got = {};
+      if (want.length) {
+        const rows = await http(`/rest/v1/kv?select=key,value,rev,updated_at&key=in.(${want.map(encodeURIComponent).join(',')})`, { auth: true });
+        for (const r of rows || []) got[r.key] = row(r);
+      }
+      const next = {};
+      for (const h of heads) if (got[h.key] || cache[h.key]) next[h.key] = got[h.key] || cache[h.key];
+      cache = next;
+    }
     const kv = {};
-    for (const r of rows || []) kv[r.key] = { value: r.value, rev: r.rev };
+    for (const [k, r] of Object.entries(cache)) kv[k] = { value: r.value, rev: r.rev };
     info.err = null;
     await apply(kv);
     return kv;
@@ -153,7 +175,7 @@ export const liveSrv = () => info.livesrv || null; // 서버에 맡긴 실전 �
 export const keyInfo = () => info.keyinfo || null; // 서버가 본 실전 키 만료일 {expires, chk}
 export async function putVault(box) {
   await token();
-  await http('/rest/v1/kv?on_conflict=user_id,key', { method: 'POST', auth: true, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: { user_id: uidOf(), key: 'keyvault', value: box, rev: 1 } });
+  await http('/rest/v1/kv?on_conflict=user_id,key', { method: 'POST', auth: true, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: { user_id: uidOf(), key: 'keyvault', value: box, rev: 1, updated_at: new Date().toISOString() } });
   info.vault = box;
   hooks.status && hooks.status();
 }

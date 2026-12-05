@@ -1,7 +1,7 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
 // 바이트데스크 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/health
 // 로그인은 Supabase Auth(Google · 예전 이메일 계정). 가입 순서로 앞의 N명(자리)만 서버를 씀 — core.ts seats()
-import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades } from './core.ts';
+import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, tickHealth, code, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades } from './core.ts';
 import { processLive, watchLive, liveClient, tgCommands, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, setKv, MAX_LEV } from './live.ts';
 // 1분마다(pg_cron → pg_net) 불림: 모의 포지션 익절·손절·청산 감시 + 오토 모드 판단. 폰·패드가 꺼져 있어도 돈다.
 
@@ -230,7 +230,8 @@ async function adminReport() {
     `🤖 오토 켜짐 ${on.length}명(실전 ${on.filter((r) => r.value.env === 'live').length}) · 서버에 실전 키 ${lk.filter((r) => r.enabled).length}명${lk.some((r) => !r.enabled) ? ` (멈춤 ${lk.filter((r) => !r.enabled).length})` : ''}`,
     `⏱ 마지막 1분 처리 ${st.ms !== undefined ? `${(st.ms / 1000).toFixed(1)}초` : '-'} · ${st.users ?? 0}명${st.skipped ? ` · 밀림 ${st.skipped}명` : ''}${ago !== null ? ` (${ago}초 전)` : ''}`,
     fails.length ? `⚠ 오류 중 ${fails.length}명: ${fails.map(([u, f]) => `${u.slice(0, 8)} ${f.n}분째`).join(', ')}` : '✅ 오류 중인 사람 없음',
-    `📦 앱 코드 ${M.commit.slice(0, 7)}(${M.how})${modsErr ? ` · 오류 ${modsErr}` : ''}${verBackup ? ` · 백업 ${verBackup.result}` : ''}`,
+    `📦 앱 코드 ${M.commit.slice(0, 7)}(${M.how})${code.good === M.commit ? ' · 잘 도는 버전' : ''}${modsErr ? ` · 오류 ${modsErr}` : ''}${verBackup ? ` · 백업 ${verBackup.result}` : ''}`,
+    ...(code.rolled ? [`↩ 자동 되돌림: ${code.rolled.bad.slice(0, 7)} → ${code.rolled.to.slice(0, 7)} (${Math.round((Date.now() - code.rolled.at) / 60e3)}분 전)`] : []),
     '자리 늘리기: Supabase SQL에서 update public.app_secret set value=\'30\' where key=\'max_users\';',
   ].join('\n');
 }
@@ -256,6 +257,9 @@ async function tickHandler(req: Request) {
   const st0 = await readStat();
   const fails = { ...(st0.fails || {}) };
   let skipped = 0;
+  let okN = 0;
+  let errN = 0;
+  let lastErr = '';
   for (const uid of users) {
     if (Date.now() - t0 > TICK_BUDGET) { out[uid] = { skipped: '시간 모자람 — 다음 분에' }; skipped += 1; continue; }
     const r: Record<string, any> = {};
@@ -264,7 +268,8 @@ async function tickHandler(req: Request) {
     if (liveSet.has(uid)) { try { r.live = await processLive(uid, await mods(), makeCtx); } catch (e) { r.live = { error: String(e && (e as Error).message || e) }; } }
     out[uid] = r;
     // 연속 오류 세기(키 문제 'key'·'auth'는 live.ts가 따로 알림)
-    const err = (r.paper && r.paper.error) || (r.live && r.live.error && !['key', 'auth'].includes(r.live.error) ? r.live.error : null);
+    const err = (r.paper && r.paper.error) || (r.live && r.live.error && !['key', 'auth'].includes(r.live.error) ? r.live.error : null) || (r.live && r.live.engineErr) || null;
+    if (err) { errN += 1; lastErr = String(err); } else okN += 1;
     if (err) {
       const f = fails[uid] || { n: 0, first: Date.now(), msg: '' };
       f.n += 1; f.msg = String(err).slice(0, 200);
@@ -273,6 +278,11 @@ async function tickHandler(req: Request) {
     } else delete fails[uid];
   }
   for (const u of Object.keys(fails)) if (!users.includes(u)) delete fails[u];
+  // 새 버전 안전장치: 이번 1분 처리가 모두 오류면 셈 → 5번 연속이면 마지막으로 잘 돌던 버전으로 되돌리고 관리자에게 알림
+  try {
+    const rb = await tickHealth(okN > 0, errN > 0 && okN === 0, lastErr);
+    if (rb) await tgSend(await ownerNotify(seat), `↩ [관리자] 새 앱 코드(${rb.bad.slice(0, 7)})에서 1분 처리가 5번 연속 모두 오류라 잘 돌던 버전(${rb.to.slice(0, 7)})으로 서버를 되돌렸어요.\n오류: ${rb.why}\n앱 화면은 그대로예요. 고친 커밋을 다시 올리면(server.json) 서버가 그걸 따라가요.`);
+  } catch { /* 무시 */ }
   const ms = Date.now() - t0;
   const st: TickStat = { at: Date.now(), ms, users: users.length, skipped, slowAt: st0.slowAt, fails };
   if ((ms > SLOW_MS || skipped) && (!st0.slowAt || Date.now() - st0.slowAt > 3600e3)) {
@@ -484,6 +494,6 @@ Deno.serve(async (req) => {
   if (path.endsWith('/health')) {
     const tryC = new URL(req.url).searchParams.get('try'); // 진단: 다른 커밋 앱 코드를 받아 실행만 해 봄(상태는 안 바꿈)
     if (tryC && /^[0-9a-f]{40}$/.test(tryC)) { try { const R = await loadCommit(tryC); return json({ ok: true, tried: tryC, engineFns: Object.keys(R.engine).length }); } catch (e) { return json({ ok: false, tried: tryC, error: String((e as Error).message || e) }); } }
-    const { engine, commit, how } = await mods(); return json({ ok: true, commit, how, modsErr, backup: verBackup, region: Deno.env.get('SB_REGION') || null, serverTick: typeof engine.serverTick === 'function' }); }
+    const { engine, commit, how } = await mods(); return json({ ok: true, commit, how, modsErr, backup: verBackup, good: code.good || null, rolled: code.rolled, region: Deno.env.get('SB_REGION') || null, serverTick: typeof engine.serverTick === 'function' }); }
   return json({ error: 'not found' }, 404);
 });

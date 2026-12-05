@@ -19,13 +19,17 @@
 ## 서버(Supabase, 무료 플랜)
 - 프로젝트 ref `ywpdwcnzkykbbqocgzew`(서울). Edge Function **`bd`**, `verify_jwt` = false(함수가 직접 로그인 확인).
 - 크론: `bytedesk-tick`(1분, 모의·오토·실전) · `bytedesk-watch-live`(15초, 실전 포지션 감시 → 텔레그램) · `bytedesk-watch`(서버 멈춤 알림) · `bytedesk-backup`(매일 03:07 KST).
-- 서버는 **앱 코드를 그대로** 씀: `core.ts`의 `loadCommit`이 `server.json` 커밋의 `js/*.js`를 jsDelivr(`gh/matkang/bytedesk@커밋`)에서 받아 `toFactory`로 실행(원격 동적 import는 Supabase에서 안 됨). 실패하면 `BUNDLED` 커밋 코드.
+- 서버는 **앱 코드를 그대로** 씀: `core.ts`의 `loadCommit`이 `server.json` 커밋의 `js/*.js`를 jsDelivr(`gh/matkang/bytedesk@커밋`)에서 받아 `toFactory`로 실행(원격 동적 import는 Supabase에서 안 됨). 쓰기 전 가짜 봉으로 시험 계산(`smokeTest`), 실패하면 쓰던 코드 그대로.
+- 새 버전 자동 되돌림: 1분 처리 5번 성공한 커밋 = `app_secret.good_commit`. 새 커밋에서 1분 처리가 **모두 오류로 5번 연속**이면 good_commit으로 되돌리고 `app_secret.bad_commit`에 기록 + 관리자 텔레그램. server.json에 다른(고친) 커밋을 올리면 다시 따라감.
 - 로그인: **Google**(Supabase Auth PKCE) + 예전 이메일 계정(형). `/bd/signup`은 닫힘. 처음 여는 사람은 첫 화면(동의 + Google로 시작 / 로그인 없이 이 기기에서만).
 - 자리: 가입 순서 앞의 N명(`app_secret.max_users`, 기본 20)만 서버 사용 · 맨 처음 계정 = 관리자. 계정 삭제 = act `deleteMe`.
 - 관리자 감시: tick이 `app_secret.tick_stat`(처리 시간·밀린 사람·연속 오류)을 남김 → 35초 넘거나 밀리면 관리자 텔레그램(1시간에 한 번), 같은 사람 5분 연속 오류면 그 사람+관리자(6시간에 한 번). 관리자 텔레그램 `/admin` = 상태 보고.
 - 실전 키 상태 `kv.keyinfo`(만료일·거절 횟수): 만료 7일 전 하루 한 번 알림 · 바이비트가 10003/33004로 3분 연속 거절하면 서버 실전 멈춤 + 알림.
 - 표: `kv`(사용자별 settings·paper·run·logs·tags·meets·prefs·livepos·livesrv·liveguard, `rev`로 동시 수정 막음), `trades`(+ RPC `trade_stats`, `margin` 포함), `notify`(텔레그램), `live_key`(서버가 맡은 실전 키, 서비스 키로 AES-GCM), `kv_backup`, `app_secret`, `app_versions`(커밋별 코드 백업).
-- 실전 안전장치(`live.ts`): 5개 코인만 · 레버리지 `strategy.LIMITS.maxLev`(30) · 한 번 증거금 잔고 50% · 하루 **매매** 손실 50%(출금·입금은 손실 아님) · 텔레그램 `/stop`.
+- 실전 안전장치(`live.ts`): 5개 코인만 · 레버리지 `strategy.LIMITS.maxLev`(30) · 한 번 증거금 잔고 50% · 하루 **매매** 손실 한도(설정 `auto.dayLossPct` 5~50%, 서버 상한 50% · 출금·입금은 손실 아님) · 텔레그램 `/stop`.
+- 손실 브레이크(`engine.js`, 모의·실전·기기·서버 같음): 오토 거래가 `auto.lossStreak`(기본 3)번 연속 손실이면 `auto.lossPauseH`(기본 2)시간 새 진입만 쉼(`run.pauseUntil`).
+- 앱 동기화(`cloud.js`): 4초마다 `kv?select=key,rev,updated_at`만 받고 바뀐 칸만 내용까지(5분마다 한 번은 전부). 서버 밖에서 kv를 고칠 땐 rev나 updated_at을 꼭 바꿔야 기기가 알아챔.
+- 바이비트 10006(요청 많음): 조회(GET)만 잠깐 쉬고 2번까지 다시.
 - 한 isolate 안에서 tick·act·watch는 `serial()`로 하나씩(앱 모듈의 전역 상태 `S`를 같이 쓰기 때문).
 
 ## 배포 순서(앱을 바꿀 때마다)
@@ -47,7 +51,7 @@
 
 ## 테스트
 - 준비: `pip install playwright && playwright install chromium` · Node 18+ · Deno.
-- `cd tests && python3 full.py`(114개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리).
+- `cd tests && python3 full.py`(114개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리).
 - 단위: `node add_unit.mjs`, `node unit.mjs`. 서버: `cd server && deno run -A live_test.ts`.
 - 각 테스트는 끝에 `총 N개 중 통과 M개`를 찍음. 새 기능엔 테스트를 같이 추가.
 

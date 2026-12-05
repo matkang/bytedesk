@@ -34,6 +34,9 @@ export const DEFAULTS = Object.freeze({
     addGapMin: 15,    // 추가 매수 사이 최소 간격(분)
     officeMinConf: 65, // 회의 첫 진입: 확신도가 이만큼은 돼야(낮은 확신 판정은 건너뜀)
     officeConfirm: 1,  // 회의 첫 진입: 같은 방향 판정이 연달아 이만큼 나와야(1 = 판정 한 번이면 진입 · 2 이상이면 반짝한 판정 거름)
+    lossStreak: 3,    // 손실 브레이크: 오토가 연달아 이만큼 손실이면 새 진입을 쉼(0 = 안 씀)
+    lossPauseH: 2,    // 쉬는 시간(시간)
+    dayLossPct: 50,   // 하루 손실 한도(서버 실전, % 오늘 시작 잔고 · 최대 50)
     addMinConf: 75,   // 회의 추가 매수: 확신도가 이만큼은 돼야
     addConfirm: 2,    // 회의 추가 매수: 같은 방향 판정이 연달아 이만큼 나와야(한 번 더 확인)
     btcAlign: true,   // 5개 코인은 BTC 따라 움직임 → BTC 15분봉 흐름과 반대 방향 진입·추가는 안 함

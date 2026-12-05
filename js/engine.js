@@ -214,13 +214,33 @@ async function finish(sym) {
   S.run.count += 1;
   await saveRun();
   let pnlTxt = '';
+  let pnl = NaN;
   try {
     const list = await S.client.closedPnl(10);
     const c = list.find((x) => x.symbol === sym && x.at >= t.openedAt - 5000);
+    if (c) pnl = Number(c.pnl);
     if (c) pnlTxt = ` · 손익 ${c.pnl >= 0 ? '+' : ''}${c.pnl.toFixed(2)} ${unit()}`;
   } catch { /* 무시 */ }
   log('close', sym, `${short(sym)} ${t.side === 'long' ? '롱' : '숏'} 종료 (${t.stage}차까지)${pnlTxt} — 오늘 ${S.run.count}/${S.run.maxTrades}회`);
+  await lossBrake(pnl);
 }
+
+// 손실 브레이크: 오토 거래가 연달아 손실로 끝나면 정한 시간 동안 새 진입만 쉼(손익을 모르면 세지 않음)
+async function lossBrake(pnl) {
+  if (!S.run || !Number.isFinite(pnl)) return;
+  const cfg = S.settings.auto;
+  const need = Math.round(Number(cfg.lossStreak ?? 3));
+  S.run.lossRun = pnl < 0 ? (S.run.lossRun || 0) + 1 : 0;
+  if (need > 0 && S.run.lossRun >= need) {
+    const h = Math.max(1, Number(cfg.lossPauseH) || 2);
+    S.run.pauseUntil = Date.now() + h * 3600e3;
+    S.run.lossRun = 0;
+    const until = new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16);
+    log('info', null, `손실 브레이크 — 연달아 ${need}번 손실이라 ${h}시간 동안(한국 시간 ${until}까지) 새 진입을 쉬어요. 열린 포지션 관리는 계속해요`);
+  }
+  await saveRun();
+}
+export const paused = () => !!(S.run && S.run.pauseUntil && Date.now() < S.run.pauseUntil);
 
 // 5분봉이 닫힐 때 app.js가 부른다
 export function onBarClose(sym, barT) {
@@ -302,6 +322,7 @@ async function step(sym, due = ['rule', 'office']) {
   // 새 진입 — 같은 5분봉으로는 한 번만 판단(앱 복귀 따라잡기·중복 호출에 같은 신호로 두 번 들어가지 않게)
   await rollDay();
   if (Date.now() > S.run.until || S.run.count + Object.keys(S.run.trades).length >= S.run.maxTrades) return;
+  if (paused()) return; // 손실 브레이크 중 — 새 진입만 쉼
   S.run.seen = S.run.seen || {};
   if ((cfg.source || 'rule') === 'both') { await stepBoth(sym, due, an, cfg); return; }
   if (S.run.seen[sym] === an.t) return;
