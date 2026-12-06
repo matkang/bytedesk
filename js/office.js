@@ -8,7 +8,7 @@ const R2 = 122;
 const R3 = 180;
 const R4 = 240;
 
-// team: an(분석실) res(리서치룸) scalp(스캘핑 데스크) risk(리스크 위원회) desk(트레이딩 룸)
+// team: an(분석실) res(리서치룸) scalp(스캘핑 데스크) risk(리스크 위원회) desk(트레이딩 룸) ceo(대표실)
 export const STAFF = [
   { id: 'tech', name: 'Mint', role: '기술적 분석', team: 'an', x: 25, y: R1, hair: '#3dd6b5', skin: '#f2c9a0', shirt: '#2b5aa8', style: 'bob', acc: 'glasses',
     desc: '5분·15분·1시간봉을 함께 읽어요. RSI·볼린저 밴드·이동평균 배열로 방향 편향을 점수로 냅니다.' },
@@ -34,7 +34,7 @@ export const STAFF = [
     desc: '두 의견을 조정해서 판정이 위원회를 통과할지 정하는 의장이에요.' },
   { id: 'chief', name: 'Captain', role: '수석 트레이더', team: 'desk', x: 175, y: R3, hair: '#26262e', skin: '#d9a37a', shirt: '#1f6f4a', style: 'short', acc: 'beard',
     desc: '모든 보고서·토론·계획을 종합해 최종 방향과 확신도를 정하는 데스크 헤드예요.' },
-  { id: 'pm', name: 'Boss Meow', role: '최종 승인(PM)', team: 'desk', x: 150, y: R4, cat: true,
+  { id: 'pm', name: 'CEO', role: '대표 · 최종 승인(PM)', team: 'ceo', x: 150, y: R4, cat: true,
     desc: '위원회를 통과한 판정을 최종 승인해요. 걱정이 크면 관망으로 돌립니다.' },
 ];
 
@@ -44,6 +44,7 @@ export const TEAMS = [
   { id: 'scalp', name: '스캘핑 데스크', x: 150, y: R2 - 16 },
   { id: 'risk', name: '리스크 위원회', x: 75, y: R3 - 16 },
   { id: 'desk', name: '트레이딩 룸', x: 175, y: R3 - 16 },
+  { id: 'ceo', name: '대표실', x: 124, y: R4 - 16 },
 ];
 
 // 사람 상반신 12×11 (앉은 모습). H 머리 S 피부 E 눈 M 입 C 셔츠 D 셔츠 그림자
@@ -136,7 +137,7 @@ export function createOffice(root) {
       <div class="ov led"><span class="led-dot"></span><span class="led-txt"></span></div>
       <div class="ov live-board"><b class="lb-t">● LIVE</b><span class="lb-s">분석 대기</span></div>
       ${TEAMS.map((z) => `<div class="ov zone" data-team="${z.id}" data-x="${z.x}" data-y="${z.y}">◆ ${z.name} ◆</div>`).join('')}
-      ${STAFF.map((s) => `<div class="ov tag" data-id="${s.id}" data-x="${s.x}" data-y="${s.y + (s.cat ? 34 : 32)}">${s.name}</div>`).join('')}
+      ${STAFF.map((s) => `<div class="ov tag${s.cat ? ' plate' : ''}" data-id="${s.id}" data-x="${s.x}" data-y="${s.y + (s.cat ? 27 : 32)}">${s.name}</div>`).join('')}
       <div class="bubbles"></div>
       <div class="stamp" hidden></div>
     </div>`;

@@ -49,10 +49,10 @@ with sync_playwright() as pw:
     check('A1 앱 시작 화면 = 사무실', pg.evaluate("document.querySelector('.mode-btn.on').dataset.mode") == 'office')
     check('A2 첫 실행 가이드 표시', pg.is_visible('.gmodal'))
     pages = []
-    for i in range(9):
+    for i in range(10):
         pages.append(txt(pg, '.gcard h3'))
         pg.click('[data-g=next]'); pg.wait_for_timeout(150)
-    check('A3 가이드 9쪽 넘기기·닫힘', len(pages) == 9 and pages[-1] == '24시간 서버와 알림' and not pg.is_visible('.gmodal'), ' / '.join(pages))
+    check('A3 가이드 10쪽(대표실 포함) 넘기기·닫힘', len(pages) == 10 and '대표실' in pages and pages[-1] == '24시간 서버와 알림' and not pg.is_visible('.gmodal'), ' / '.join(pages))
     pg.reload(); pg.wait_for_timeout(1500)
     check('A4 다시 열면 가이드 안 뜸', not pg.is_visible('.gmodal'))
     coins = pg.eval_on_selector_all('.px-coins [data-sym]', 'els => els.map(e=>e.textContent.trim())')
