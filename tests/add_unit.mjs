@@ -11,7 +11,7 @@ await paper.load(() => price, () => {});
 await paper.reset(100000);
 S.client = paper.createPaperClient();
 S.mode = 'paper';
-S.settings = strategy.merge({ auto: { source: 'both', officeTf: '1', tf: '5', firstPct: 10, lev: 10, addMax: 2, addGapMin: 15 } });
+S.settings = strategy.merge({ auto: { source: 'both', officeTf: '1', tf: '5', firstPct: 10, lev: 10, addMax: 2, addGapMin: 15, officeAdd: true } });
 S.tickers = { BTCUSDT: { last: 100 } };
 S.market = { instrument: async () => ({ tick: 0.01, step: 0.001, minQty: 0.001, maxLev: 100, minNotional: 5 }) };
 // 5분봉(신호 없는 횡보)
@@ -110,6 +110,20 @@ assert.ok(state.S.logs.some((l) => /이미 목표의 \d+%까지 와서/.test(l.t
   await engine.serverTick(); await refresh();
   assert.equal(size(), before, 'BTC 오름 → 숏 추가 안 함');
   assert.ok(state.S.logs.some((l) => /BTC 흐름\(오름\)과 반대라 건너뜀/.test(l.text)), '기록: BTC 흐름 반대');
+}
+
+// 3.2.0: 회의 판정 추가 매수는 기본 끔 — officeAdd가 꺼져 있으면 같은 방향 판정이 와도 회의를 안 열고 추가도 안 함
+{
+  const off = strategy.merge({ auto: {} });
+  assert.equal(off.auto.officeAdd, false, '기본값: 회의 추가 매수 끔');
+  S.settings.auto.officeAdd = false; S.settings.auto.addMax = 3; S.settings.auto.addConfirm = 1; S.settings.auto.btcAlign = false;
+  verdict = S.positions.find((p) => p.symbol === 'BTCUSDT')?.side || 'short';
+  const t = S.run.trades.BTCUSDT; if (t) { t.lastAddAt = 0; t.adds = 0; }
+  const n0 = meetings; const sz = size(); S.run.seen = {};
+  await engine.serverTick(); await refresh();
+  assert.equal(meetings, n0, '끔: 추가 매수용 회의 안 열림');
+  assert.equal(size(), sz, '끔: 추가 매수 안 함');
+  console.log('officeAdd off ok');
 }
 console.log('add unit tests passed');
 process.exit(0);

@@ -1,7 +1,7 @@
 import json
 from playwright.sync_api import sync_playwright
 from mock import Mock, serve, APIKEY, SECRET
-srv = serve(8133); m = Mock()
+srv = serve(8133); m = Mock(); __import__('mock').use_pullback(m)  # 3.2.0 회의 '추세 눌림' 숏이 나오는 봉
 orig = m.handle
 def h(route):
     H={'access-control-allow-origin':'*','content-type':'application/json'}
@@ -37,7 +37,7 @@ with sync_playwright() as pw:
         meet(pg)
         n = len(pg.evaluate(IDB, 'paper')['pos'])
         logs = pg.evaluate(IDB, 'logs')
-        ck(f'{eng} 같은 코인 포지션 있으면 중복 진입 안 함', n == 1 and any('건너뜀' in l['text'] for l in logs))
+        ck(f'{eng} 같은 코인 같은 방향 판정 → 새 포지션 없이 판정대로 추가 매수', n == 1 and any('판정대로 추가 매수' in l['text'] for l in logs), str([l['text'] for l in logs][:5]))
         # 끔 설정 → 버튼만
         pg.click('[data-mode=trade]'); pg.wait_for_timeout(300)
         pg.click('[data-act=close][data-v="100"]'); pg.wait_for_timeout(300); pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(800)

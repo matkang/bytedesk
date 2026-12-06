@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.1.5';
+const VERSION = '3.2.0';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1488,9 +1488,10 @@ const RENDER = {
         ${num('f-addgap', '추가 매수 간격', a.addGapMin ?? 15, 1, 720, 1, '분 이상')}
         ${num('f-oconf', '회의 진입 확신도', a.officeMinConf ?? 65, 50, 95, 5, '% 이상')}
         ${num('f-ocnt', '회의 같은 방향 판정 연속', a.officeConfirm ?? 1, 1, 4, 1, '번 나오면 진입')}
+        <label class="field sw"><span>회의 판정으로 추가 매수(백테스트에선 손해 — 기본 끔)</span><input type="checkbox" id="f-oadd" ${a.officeAdd ? 'checked' : ''}></label>
         ${num('f-addconf', '추가 매수 확신도(회의)', a.addMinConf ?? 75, 50, 100, 1, '% 이상')}
         ${num('f-addcnt', '같은 방향 판정 연속', a.addConfirm ?? 2, 1, 5, 1, '번 나오면')}
-        <p class="dim small">오토 포지션이 있을 때 한 번 더 확인하고 넣어요: 회의는 확신도가 충분한 같은 방향 판정이 연달아 나와야, 규칙은 강한 신호만. 가격이 불리하게 많이 움직였거나 이미 목표의 60% 넘게 간 포지션엔 안 넣어요. 넣으면 1차와 같은 금액만큼 더 넣고 익절·손절을 다시 걸어요. 0회 = 안 함.</p>
+        <p class="dim small">오토 포지션이 있을 때 한 번 더 확인하고 넣어요: 회의는 위 칸을 켰을 때만 확신도가 충분한 같은 방향 판정이 연달아 나와야, 규칙은 강한 신호만. 가격이 불리하게 많이 움직였거나 이미 목표의 60% 넘게 간 포지션엔 안 넣어요. 넣으면 1차와 같은 금액만큼 더 넣고 익절·손절을 다시 걸어요. 0회 = 안 함.</p>
         ${num('f-hours', '실행 시간', a.hours, 0, 720, 1, '시간(0 = 끄기 전까지 계속)')}
         <label class="field sw"><span>추세 반대(약한) 신호 건너뛰기</span><input type="checkbox" id="f-weak" ${a.skipWeak ? 'checked' : ''}></label>
         <label class="field sw"><span>BTC 흐름과 같은 방향만(5개 코인이 같이 움직여서)</span><input type="checkbox" id="f-btcalign" ${a.btcAlign !== false ? 'checked' : ''}></label>
@@ -1576,7 +1577,7 @@ const RENDER = {
         S.settings = {
           auto: {
             ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, follow: fol, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
-            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
+            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked, officeAdd: $('#f-oadd').checked,
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
           },

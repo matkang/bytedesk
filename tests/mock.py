@@ -29,6 +29,26 @@ def make_bars():
         bars.append([t, o, max(o, p) + 20, min(o, p) - (900 if i >= 397 else 20), p, 10 + (i % 7)])
     return bars
 
+# 회의 '추세 눌림' 숏이 나오게: 15분·1시간봉은 꾸준한 내림 추세, 5분봉은 내림 뒤 마지막 8개 봉만 반등(RSI 65↑)
+def _down(ms, n=400, end=60000.0, step=60.0):
+    tn = (now // ms) * ms
+    out = []
+    for i in range(n):
+        t = tn - (n - i) * ms
+        p1 = end + (n - i) * step + math.sin(i / 3) * step * 0.6
+        p0 = p1 + step
+        out.append([t, p0, max(p0, p1) + step * 0.3, min(p0, p1) - step * 0.3, p1, 10 + (i % 7)])
+    return out
+def use_pullback(m):
+    b5 = []; p = 60000.0 + 392 * 15
+    for i in range(400):
+        t = T0 - (400 - i) * 300000
+        d = -15 + math.sin(i / 4) * 10 if i < 392 else 150
+        o = p; p = p + d
+        b5.append([t, o, max(o, p) + 15, min(o, p) - 15, p, 10 + (i % 7)])
+    m.bars = b5
+    m.iv_bars = {'15': _down(900000, end=p), '60': _down(3600000, end=p, step=150.0)}
+
 def _px(t, sc):
     d = 86400000
     return 60000 * sc * (1 + 0.12 * math.sin(t / (d * 23)) + 0.035 * math.sin(t / (d * 2.7)) + 0.012 * math.sin(t / (3600000 * 5.3)) + 0.004 * math.sin(t / 2100000.0))
@@ -83,7 +103,8 @@ class Mock:
             if (q.get('interval') or [''])[0] == '60': self.k60 = getattr(self, 'k60', 0) + 1
             if (q.get('interval') or [''])[0] == '240': self.k240 = getattr(self, 'k240', 0) + 1
             self.kline_iv = getattr(self, 'kline_iv', []) + [(q.get('interval') or [''])[0]]
-            body = self.ok({'list': [[str(b[0])] + [str(x * sc) for x in b[1:5]] + [str(b[5]), '1'] for b in reversed(self.bars)]})
+            src = getattr(self, 'iv_bars', {}).get((q.get('interval') or [''])[0], self.bars)
+            body = self.ok({'list': [[str(b[0])] + [str(x * sc) for x in b[1:5]] + [str(b[5]), '1'] for b in reversed(src)]})
         elif path == '/v5/market/instruments-info':
             body = self.ok({'list': [{'priceFilter': {'tickSize': '0.1' if sc == 1 else '0.001'}, 'lotSizeFilter': {'qtyStep': '0.001', 'minOrderQty': '0.001', 'maxOrderQty': '1000', 'maxMktOrderQty': '1000', 'minNotionalValue': '5'}, 'leverageFilter': {'maxLeverage': '100'}}]})
         elif path == '/v5/market/tickers': body = self.ok({'list': [{'lastPrice': str(self.last(sym))}]})

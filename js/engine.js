@@ -342,7 +342,7 @@ async function step(sym, due = ['rule', 'office']) {
   let meta = null;
   if (cfg.source === 'office' && meetingFn) {
     const m = await meetingFn(sym);
-    sig = m && m.final !== 'flat' ? { side: m.final, strength: m.conf >= 75 ? 'strong' : 'weak', price: an.price } : null;
+    sig = m && m.final !== 'flat' ? { side: m.final, strength: 'strong', price: an.price } : null; // 회의 판정은 추세 방향 눌림이라 '약한 신호' 거르기 대상 아님
     if (m && m.final !== 'flat') log('signal', sym, `[회의] ${short(sym)} ${m.summary} (확신도 ${m.conf}%)`);
     const g = await officeGate(sym, m, cfg, TFMS[cfg.tf || '5'] || 300e3);
     if (!g) return;
@@ -432,8 +432,8 @@ async function followAdd(sym, pos, t, an, cfg, due) {
       return;
     }
   }
-  // ② 회의: 같은 방향 판정
-  if (!due.includes('office') || src === 'rule' || !meetingFn) return;
+  // ② 회의: 같은 방향 판정(설정 '회의 판정으로 추가 매수'를 켰을 때만 — 기본 끔)
+  if (!due.includes('office') || src === 'rule' || !meetingFn || !cfg.officeAdd) return;
   const key = `${sym}:office`;
   const slot = src === 'both' ? Math.floor(Date.now() / (TFMS[cfg.officeTf || '15'] || 900e3)) : an.t;
   if (S.run.seen[key] === slot) return;

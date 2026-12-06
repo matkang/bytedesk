@@ -81,6 +81,7 @@ function simulate(sym, vs, v) {
   const d = D[sym];
   const trades = [];
   let busyUntil = -1;
+  const byI = {}; for (const y of vs) byI[y.i] = y;
   for (const x of vs) {
     if (x.i <= busyUntil) continue;
     const m = x.m;
@@ -100,17 +101,36 @@ function simulate(sym, vs, v) {
     const sl = entry - dir * slD;
     const tp = entry + dir * slD * rr;
     let exit = null, k = x.i + 1;
+    let curSl = sl, curTp = tp;
+    const units = [entry];
+    let votes = 0, lastAdd = x.i;
     const maxK = v.maxBars ? Math.min(d.k5.length - 1, x.i + v.maxBars) : d.k5.length - 1;
     for (; k <= maxK; k++) {
       const b = d.k5[k];
-      const hitSl = side === 'long' ? b.l <= sl : b.h >= sl;
-      const hitTp = side === 'long' ? b.h >= tp : b.l <= tp;
-      if (hitSl) { exit = sl; break; }
-      if (hitTp) { exit = tp; break; }
+      const hitSl = side === 'long' ? b.l <= curSl : b.h >= curSl;
+      const hitTp = side === 'long' ? b.h >= curTp : b.l <= curTp;
+      if (hitSl) { exit = curSl; break; }
+      if (hitTp) { exit = curTp; break; }
+      // 앱처럼 추가 매수: 같은 방향 판정(확신도 75%↑)이 2번 연속 · 최대 3번 · 15분 간격 · 목표 60% 넘게 왔으면 안 함 · BTC 흐름 반대면 안 함
+      if (v.adds && units.length - 1 < 3) {
+        const y = byI[k];
+        const ok = y && y.m.final === side && y.m.plan && y.m.conf >= 75;
+        votes = ok ? votes + 1 : 0;
+        if (ok && votes >= 2 && k - lastAdd >= 3) {
+          const avg = units.reduce((a2, u) => a2 + u, 0) / units.length;
+          const prog = (b.c - avg) / (curTp - avg);
+          const btcBad = y.mkt && ((y.mkt === 'up' && side === 'short') || (y.mkt === 'down' && side === 'long'));
+          if (prog < 0.6 && !btcBad) {
+            units.push(b.c); lastAdd = k; votes = 0;
+            const dd = Math.abs(y.m.plan.sl - y.m.plan.entry) / y.m.plan.entry;
+            curSl = b.c * (1 - dir * dd); curTp = b.c * (1 + dir * dd * rr);
+          }
+        }
+      }
     }
     if (exit == null) { if (!v.maxBars || k > d.k5.length - 1) break; exit = d.k5[maxK].c; k = maxK; } // 데이터 끝 = 버림, 시간 제한 = 종가 청산
-    const movePct = dir * (exit / entry - 1) * 100 - FEE;
-    trades.push({ sym, side, conf: m.conf, at: x.T, bars: k - x.i, movePct, roe: movePct * LEV, slPct: slD / entry * 100 });
+    const movePct = units.reduce((a2, u) => a2 + dir * (exit / u - 1) * 100 - FEE, 0);
+    trades.push({ sym, side, conf: m.conf, at: x.T, bars: k - x.i, movePct, roe: movePct * LEV, slPct: slD / entry * 100, adds: units.length - 1 });
     busyUntil = k;
   }
   return trades;
@@ -130,6 +150,7 @@ function stats(ts) {
 
 export const VARIANTS = {
   base: {},
+  '추가매수포함': { adds: true },
   'conf70': { minConf: 70 },
   'conf75': { minConf: 75 },
   'agree3': { filter: (x) => x.agree >= 3 },

@@ -15,7 +15,7 @@ export const DEFAULTS = Object.freeze({
     riskPct: 1,      // ATR 방식: 손절 나면 잃는 돈 = 잔고의 이 %
     source: 'rule',  // 'rule' = RSI+밴드 진입 규칙, 'office' = 사무실 회의 판정
     follow: 'paper', // 회의 판정이 롱/숏이면 바로 자동 진입: 'off' | 'paper'(모의만) | 'all'(모의+실전)
-    symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'],
+    symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'],
     maxSymbols: 5,   // 코인 5개 다(백테스트도 5개를 같은 잔고로 같이 돌림)
     lev: 20,          // 배율
     firstPct: 10,     // 1차 진입 증거금 = 사용 가능 잔고의 %
@@ -39,6 +39,7 @@ export const DEFAULTS = Object.freeze({
     dayLossPct: 50,   // 하루 손실 한도(서버 실전, % 오늘 시작 잔고 · 최대 50)
     addMinConf: 75,   // 회의 추가 매수: 확신도가 이만큼은 돼야
     addConfirm: 2,    // 회의 추가 매수: 같은 방향 판정이 연달아 이만큼 나와야(한 번 더 확인)
+    officeAdd: false, // 회의 판정으로 추가 매수(3.2.0 추세 눌림 회의는 백테스트에서 추가 매수가 손해라 기본 끔)
     btcAlign: true,   // 5개 코인은 BTC 따라 움직임 → BTC 15분봉 흐름과 반대 방향 진입·추가는 안 함
     dca: [
       { stage: 2, lossPct: 25, cond: 'rsi', forcePct: 40, sizePct: 15 },

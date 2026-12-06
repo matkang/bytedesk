@@ -243,9 +243,7 @@ with sync_playwright() as pw:
     # ── C. 오토 모드(모의) ────────────────────────────────────
     m = Mock(); ctx, pg, errs = new_page(b, m)
     pg.goto(URL + '#auto'); pg.wait_for_timeout(2500)
-    pg.click('#symchips [data-sym=XRPUSDT]'); pg.click('#symchips [data-sym=DOGEUSDT]'); pg.wait_for_timeout(300)
-    check('C1 종목 5개 다 고를 수 있음', len(pg.query_selector_all('#symchips .chip.on')) == 5 and '최대 5개' in txt(pg, '#auto-body'))
-    pg.click('#symchips [data-sym=XRPUSDT]'); pg.click('#symchips [data-sym=DOGEUSDT]'); pg.wait_for_timeout(200)
+    check('C1 종목 5개 기본으로 다 켜짐', len(pg.query_selector_all('#symchips .chip.on')) == 5 and '최대 5개' in txt(pg, '#auto-body'))
     check('C1b 익절 바로 밑에 손절 칸', pg.evaluate("(()=>{const f=[...document.querySelectorAll('#auto-body .field input')].map(i=>i.id);return f.indexOf('f-slpct')===f.indexOf('f-tp')+1})()"))
     check('C1c BTC 흐름 따라가기 기본 켜짐', pg.is_checked('#f-btcalign'))
     pg.uncheck('#f-btcalign')  # 가짜 시세는 BTC 흐름이 일정하지 않아 이 시험에선 끔

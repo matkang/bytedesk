@@ -20,6 +20,7 @@ def ppos(pg, sym='BTCUSDT'): return (idb(pg, 'paper') or {'pos': {}})['pos'].get
 def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
 
 def bearish(m, ctx):
+    __import__('mock').use_pullback(m)  # 3.2.0 회의 '추세 눌림' 숏이 나오는 봉
     orig = m.handle
     def h(route):
         H = {'access-control-allow-origin': '*', 'content-type': 'application/json'}
