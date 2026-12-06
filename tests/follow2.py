@@ -21,7 +21,7 @@ def meet(pg):
         pg.wait_for_timeout(300)
     pg.wait_for_timeout(1500)
 with sync_playwright() as pw:
-    for eng in ['chromium', 'webkit']:
+    for eng in (['chromium', 'webkit'] if __import__('os').path.exists(pw.webkit.executable_path) else ['chromium']):  # webkit 없으면 크로미움만
         b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox']) if eng == 'chromium' else pw.webkit.launch()
         ctx = b.new_context(viewport={'width':390,'height':844}, service_workers='block', has_touch=True)
         ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true')")
@@ -41,8 +41,8 @@ with sync_playwright() as pw:
         # 끔 설정 → 버튼만
         pg.click('[data-mode=trade]'); pg.wait_for_timeout(300)
         pg.click('[data-act=close][data-v="100"]'); pg.wait_for_timeout(300); pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(800)
-        pg.goto('http://127.0.0.1:8133/#auto'); pg.wait_for_timeout(800)
-        pg.click('[data-fol=off]'); pg.click('[data-act=save]'); pg.wait_for_timeout(500)
+        pg.goto('http://127.0.0.1:8133/#manual'); pg.wait_for_timeout(800)
+        pg.click('[data-fol=off]'); pg.click('[data-act=msave]'); pg.wait_for_timeout(500)
         pg.goto('http://127.0.0.1:8133/'); pg.wait_for_timeout(2000)
         meet(pg)
         ck(f'{eng} 끔: 자동 진입 안 함', not pg.evaluate(IDB, 'paper')['pos'].get('BTCUSDT'))
@@ -56,18 +56,18 @@ with sync_playwright() as pw:
         pg.click('[data-act=close][data-v="100"]'); pg.wait_for_timeout(300); pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(800)
         m.price('BTCUSDT', round(m.last(), 1)); pg.wait_for_timeout(500)
         # 모의만 + 실전 → 자동 진입 안 함
-        pg.goto('http://127.0.0.1:8133/#auto'); pg.wait_for_timeout(800)
-        pg.click('[data-fol=paper]'); pg.click('[data-act=save]'); pg.wait_for_timeout(400)
+        pg.goto('http://127.0.0.1:8133/#manual'); pg.wait_for_timeout(800)
+        pg.click('[data-fol=paper]'); pg.click('[data-act=msave]'); pg.wait_for_timeout(400)
         pg.goto('http://127.0.0.1:8133/#keys'); pg.wait_for_timeout(800)
         pg.fill('#ak', APIKEY); pg.fill('#as', SECRET); pg.click('[data-act=connect]'); pg.wait_for_timeout(1500)
         pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(2000)
         before = len(m.orders); meet(pg)
         ck(f'{eng} 모의만 설정: 실전에선 자동 주문 안 함', len(m.orders) == before)
         # 모의+실전
-        pg.goto('http://127.0.0.1:8133/#auto'); pg.wait_for_timeout(800)
+        pg.goto('http://127.0.0.1:8133/#manual'); pg.wait_for_timeout(800)
         pg.click('[data-fol=all]'); pg.wait_for_timeout(300)
         ck(f'{eng} 모의+실전 켤 때 경고창', '실제 돈' in pg.inner_text('#sheet'))
-        pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(300); pg.click('[data-act=save]'); pg.wait_for_timeout(400)
+        pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(300); pg.click('[data-act=msave]'); pg.wait_for_timeout(400)
         pg.goto('http://127.0.0.1:8133/'); pg.wait_for_timeout(2500)
         meet(pg)
         o = m.orders[-1] if len(m.orders) > before else None

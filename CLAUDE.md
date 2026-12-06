@@ -34,6 +34,7 @@
 - 분석 근거(3.3.0~): `analysis.evidence`(1H 박스·볼린저·EMA20/50/200·15분 모멘텀·거래량 20봉·24h 고저·15분봉 20선·20일선)를 회의 결과 `m.ev`에 같이 — 판정엔 안 씀(뉴스는 프로 `news`를 켰을 때만 `m.ev.news`·`m.ev.score.news`). 창 순서: 토론 결론(매수·매도 근거) → 차트 → 뉴스. 사무실 판정 아래 "분석 근거 보기"(`officeview.openEvidence`). 뉴스는 서버 `/bd/news?sym=`(`core.ts news`: 구글 뉴스 RSS 한국어, 코인별 10분 캐시, 실패하면 지난 캐시) → 이 길이 바뀌면 함수 다시 배포.
 - 앱 동기화(`cloud.js`): 4초마다 `kv?select=key,rev,updated_at`만 받고 바뀐 칸만 내용까지(5분마다 한 번은 전부). 서버 밖에서 kv를 고칠 땐 rev나 updated_at을 꼭 바꿔야 기기가 알아챔.
 - 앱 기록(`state.log`): info·signal은 같은 말(숫자만 다른 것 포함)이면 10분 안엔 한 번만(3.3.4~, 300줄이 1시간 만에 차던 문제). 시험에서 판정 말 개수로 진입을 세지 말고 진입 기록으로 셀 것.
+- 회의 진입 설정(수동, 3.3.5~, 화면 `#manual` = `app.js RENDER.manual`, 설정 `settings.manual` = `strategy.MANUAL` 기본값): 사무실에서 직접 연 회의 판정으로 진입할 때(진입 버튼·판정 바로 진입·판정 추가 매수)만 — 오토 진입엔 안 씀. `pct`(0 = 매매 화면 %, 판정 바로 진입은 오토 1차 %) · `levMode` ui/weather/fixed(+`lev`, 실전은 30배까지) · `exit` plan(판정 손절·목표 거리)/roe(`tpPct`·`slPct` 증거금 대비) · `minConf`(0 = 제한 없음) · `maxAgeMin`(기본 30, 지나면 판정 박스 숨김). 도우미 `manualLev`·`manualPct`·`manualExits`·`manualAgeOk`·`manualConfOk`. 판정 바로 진입(`auto.follow`)은 오토 화면에서 이 화면으로 옮김(값 자리는 그대로 `auto.follow`). 기본값 = 예전 동작.
 - 실전 배율: `engine.levFor`가 실전(모의 아닌 client)이면 `LIMITS.maxLev`(30)로 자름(3.3.4~) — 서버 `guardClient`가 바이비트 배율만 낮추면 수량은 큰 배율로 계산돼 증거금이 커지던 문제. 모의는 설정 그대로.
 - 백테스트 기간: 1개월(30일)~2년. `runBacktest`가 지표 준비용 약 260봉을 앞에 더 받고 `simulate(..., { from })`로 고른 기간만 매매.
 - 바이비트 10006(요청 많음): 조회(GET)만 잠깐 쉬고 2번까지 다시.
@@ -59,7 +60,7 @@
 
 ## 테스트
 - 준비: `pip install playwright && playwright install chromium` · Node 18+ · Deno.
-- `cd tests && python3 full.py`(114개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리), `pro_ui.py`(프로 화면 켬/끔·날씨별 배율 저장·오토 설정과 나눔·레이더·거미줄 진입·폭풍 줄임·멀티 끔·뉴스 반영·BTC 뚜렷·분석 근거 창).
+- `cd tests && python3 full.py`(114개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리), `manual_ui.py`(회의 진입 설정(수동): 저장·최소 확신도·유효 시간·직접 배율·익절/손절 %·판정 바로 진입 옮김), `pro_ui.py`(프로 화면 켬/끔·날씨별 배율 저장·오토 설정과 나눔·레이더·거미줄 진입·폭풍 줄임·멀티 끔·뉴스 반영·BTC 뚜렷·분석 근거 창).
 - 단위: `node add_unit.mjs`, `node unit.mjs`, `node pro_unit.mjs`(폭풍 줄임·거미줄 계산·설정 옮기기·분석 근거·뉴스 점수), `node strict_unit.mjs`(BTC 뚜렷할 때만).
 - 회의 백테스트: `node office_bt_fetch.mjs`(바이비트 과거 봉 → `tests/bt_data/`, 바이비트가 막힌 곳에선 못 받음) → `node office_bt.mjs [변형...]`(구간별 승률·손익비 비교). 회의 판정을 바꿀 땐 이걸로 예전과 비교(`LEV=30`·`LAST=30`·`BYSYM=1`·`BTCSPLIT=1` = BTC 흐름 같음·애매·반대로 나눔). 'BTC 흐름과 같은 방향만' 켬/끔: 회의는 `node office_bt.mjs base BTC끔 추가매수포함 추가매수+BTC끔`, 규칙 진입은 `node btc_align_bt.mjs`(앱 `backtest.simulate`, 형 오토 설정). 서버: `cd server && deno run -A live_test.ts`.
 - 각 테스트는 끝에 `총 N개 중 통과 M개`를 찍음. 새 기능엔 테스트를 같이 추가.

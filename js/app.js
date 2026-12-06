@@ -16,13 +16,13 @@ import * as cloud from './cloud.js';
 import * as kv from './keyvault.js';
 import * as sfx from './sfx.js';
 import * as act from './actions.js';
-import { COINS, short, analyze, staffLines, WEATHER, merge, tpPrice, fixedSlPrice, RULES, LIMITS } from './strategy.js';
+import { COINS, short, analyze, staffLines, WEATHER, merge, tpPrice, fixedSlPrice, RULES, LIMITS, MANUAL, tpPrice as tpAt, fixedSlPrice as slAt } from './strategy.js';
 import { createChart, fmtPrice, LINES } from './chart.js';
 import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.3.4';
+const VERSION = '3.3.5';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -476,7 +476,7 @@ function tradeStats(list, base, agg = null) {
 }
 
 // ── 라우팅 ────────────────────────────────────────────────────
-const SCREENS = ['settings', 'keys', 'auto', 'history', 'install', 'paper', 'sync', 'backtest', 'cloud', 'guide', 'pro'];
+const SCREENS = ['settings', 'keys', 'auto', 'history', 'install', 'paper', 'sync', 'backtest', 'cloud', 'guide', 'pro', 'manual'];
 function route() {
   const h = location.hash.replace('#', '') || ui.mode;
   const screen = SCREENS.includes(h) ? h : null;
@@ -681,11 +681,34 @@ function anchorPlan(m) {
   return { px, sl: px * (1 - dir * slPct), tp: px * (1 + dir * tpPct), moved: ((px / m.plan.entry) - 1) * 100 * dir, slPct: slPct * 100 };
 }
 
+// ── 회의 진입 설정(수동) ──
+const manualCfg = () => ({ ...MANUAL, ...((S.settings && S.settings.manual) || {}) });
+// 배율: fromUi = 매매 화면 버튼으로 진입(매매 화면 배율), 아니면 판정 바로 따라가기(날씨별/오토 배율)
+function manualLev(m, fromUi) {
+  const M = manualCfg(); const a = S.settings.auto; const pro = S.settings.pro;
+  let lev;
+  if (M.levMode === 'fixed') lev = Number(M.lev) || a.lev;
+  else if (M.levMode === 'weather' || !fromUi) lev = pro.on ? (pro.levByWeather[m.weather] || a.lev) : a.lev;
+  else lev = ui.lev;
+  return S.mode === 'live' ? Math.min(lev, LIMITS.maxLev) : lev; // 실전은 30배까지(오토와 같게)
+}
+const manualPct = (fromUi) => manualCfg().pct || (fromUi ? ui.pct : S.settings.auto.firstPct);
+// 익절·손절 가격: 판정 거리 그대로(지금 가격 기준) 또는 설정한 ROE %
+function manualExits(m, side, lev) {
+  const M = manualCfg();
+  const ap = anchorPlan(m);
+  if (M.exit !== 'roe') return { tp: ap.tp, sl: ap.sl, how: '판정 손절·목표 거리 그대로(지금 가격 기준)' };
+  return { tp: tpAt(ap.px, side, lev, M.tpPct), sl: slAt(ap.px, side, lev, M.slPct), how: `익절 ${M.tpPct}% · 손절 ${M.slPct}%(증거금 대비, ${lev}배)` };
+}
+const manualAgeOk = (m) => m && Date.now() - (m.decidedAt || 0) <= manualCfg().maxAgeMin * 60e3;
+const manualConfOk = (m) => !m || (m.conf ?? 0) >= manualCfg().minConf;
+
 // 같은 방향 포지션에 판정대로 추가 매수: 증거금 pct% 더 넣고, 익절·손절을 이번 판정(지금 가격 기준, 익절 2 : 손절 1)으로 다시 걸기
 async function addByVerdict(sym, m, pct) {
-  const ap = anchorPlan(m);
   await act.addManual({ sym, pct });
   await refresh();
+  const held = posOf(sym);
+  const ap = manualExits(m, m.final, (held && held.lev) || S.settings.auto.lev);
   const inst = await S.market.instrument(sym);
   await S.client.setTpSl(sym, { tp: bybit.roundStep(ap.tp, inst.tick), sl: bybit.roundStep(ap.sl, inst.tick) });
   if (S.run && S.run.trades && S.run.trades[sym] && S.run.trades[sym].tp) { S.run.trades[sym].tp = +bybit.roundStep(ap.tp, inst.tick); S.run.trades[sym].sl = +bybit.roundStep(ap.sl, inst.tick); await saveRun(); }
@@ -701,10 +724,12 @@ async function followVerdict(m) {
   const sym = m.sym;
   const held = posOf(sym);
   // 이미 포지션이 있으면: 같은 방향 판정 → 추가 매수, 반대 방향 → 건너뜀
+  if (!manualConfOk(m)) { log('info', sym, `${short(sym)} 확신도 ${m.conf}%라 판정 바로 진입 안 함(회의 진입 설정 ${manualCfg().minConf}% 이상)`); return; }
   if (held && held.side !== m.final) { toast(`${short(sym)} 반대 방향(${held.side === 'long' ? '롱' : '숏'}) 포지션이 있어서 판정 진입은 건너뛰었어요`, true); log('info', sym, `${short(sym)} 반대 방향 포지션이 있어 판정 진입 건너뜀`); return; }
-  const a = S.settings.auto;
-  const lev = S.settings.pro.on ? (S.settings.pro.levByWeather[m.weather] || a.lev) : a.lev;
+  const lev = manualLev(m, false);
+  const pct = manualPct(false);
   const ap = anchorPlan(m);
+  const ex = manualExits(m, m.final, lev);
   // 판정 뒤 가격이 손절 거리의 절반 넘게 불리하게 움직였으면 판정이 낡은 것 — 진입하지 않음
   if (ap.moved < -ap.slPct / 2) {
     toast(`${short(sym)} 판정 뒤 가격이 ${ap.moved.toFixed(2)}% 불리하게 움직여서 자동 진입을 건너뛰었어요`, true);
@@ -713,11 +738,11 @@ async function followVerdict(m) {
   }
   try {
     if (held) {
-      await addByVerdict(sym, m, a.firstPct);
+      await addByVerdict(sym, m, pct);
       toast(`판정대로 추가 매수했어요 — ${short(sym)} ${m.final === 'long' ? '롱' : '숏'}${S.mode === 'paper' ? ' (모의)' : ''}`);
       return;
     }
-    await act.openManual({ sym, side: m.final, pct: a.firstPct, lev, tpPrice: ap.tp, slPrice: ap.sl, src: 'office' });
+    await act.openManual({ sym, side: m.final, pct, lev, tpPrice: ex.tp, slPrice: ex.sl, src: 'office' });
     toast(`판정대로 자동 진입했어요 — ${short(sym)} ${m.final === 'long' ? '롱' : '숏'}${S.mode === 'paper' ? ' (모의)' : ''}`);
     await refresh();
   } catch (e) {
@@ -883,9 +908,10 @@ function renderPosBox() {
   if (p) d = { label: `내 포지션 · ${p.lev}배`, side: p.side, entry: p.avg, sl: p.sl, tp: p.tp };
   const age = m ? Date.now() - (m.decidedAt || 0) : 0;
   const ago = m ? (age < 60e3 ? '방금' : age < 3600e3 ? `${Math.floor(age / 60e3)}분 전` : `${Math.floor(age / 3600e3)}시간 전`) : '';
-  const stale = age > 30 * 60e3; // 30분 넘은 판정으로는 진입 버튼을 안 보임
+  const stale = m ? !manualAgeOk(m) : false; // 회의 진입 설정의 '판정 유효 시간'(기본 30분)이 지난 판정으로는 진입 버튼을 안 보임
+  const lowConf = m && !manualConfOk(m); // 회의 진입 설정의 최소 확신도보다 낮으면 진입·추가 버튼 숨김
   const passed = isPassed(ui.sym, m);
-  // 포지션 없이 30분 넘은 판정은 박스째 숨김(차트 진입·손절·목표선도)
+  // 포지션 없이 유효 시간 지난 판정은 박스째 숨김(차트 진입·손절·목표선도)
   if (!p && m && stale) { vm.innerHTML = ''; return; }
   if (!p && m && m.plan && passed) {
     vm.innerHTML = `<div class="pbox v-flat"><div class="pbox-h"><b class="pbox-side">패스</b><span>회의 판정(${ago}) ${m.final === 'long' ? '롱' : '숏'} — 이번 판정은 넘겼어요</span></div></div><button type="button" class="btn ghost" data-act="unpass">되돌리기</button>`;
@@ -906,7 +932,7 @@ function renderPosBox() {
     const autoAdd = fmAdd === 'all' || (fmAdd === 'paper' && S.mode === 'paper');
     // 오토가 관리하는 포지션이면 수동 추가 버튼은 안 보임(추가 매수는 오토가 조건 확인 뒤 알아서)
     const autoManaged = !!(S.run && S.run.on && S.run.trades && S.run.trades[ui.sym] && (S.run.env || 'paper') === S.mode);
-    const canAdd = m && m.plan && m.final === p.side && !stale && !autoAdd && !passed && !autoManaged;
+    const canAdd = m && m.plan && m.final === p.side && !stale && !lowConf && !autoAdd && !passed && !autoManaged;
     extra = `<div class="pnlcard ${cls}"><div class="pnl-h">손익 현황${S.mode === 'paper' ? ' <span class="tag">모의</span>' : ''}</div>
       <div class="pnl-row">
         <div><small>진입 시각</small><b>${whenText(openedAtOf(p))}</b></div>
@@ -914,7 +940,7 @@ function renderPosBox() {
         <div class="${cls}" id="pnlusdc"><small>손익 금액</small><b id="pnlusd">${usd(lp.upl, true)}</b></div>
         <div class="${cls}" id="pboxnow"><small>손익률</small><b id="pnlpct">${signed(lp.roe, 2)}%</b></div>
       </div></div>${canAdd ? `<div class="follow-row"><button type="button" class="btn big ${p.side}" data-act="follow">회의 판정(${ago})대로 추가 매수 (${p.side === 'long' ? '롱' : '숏'})</button><button type="button" class="btn big pass" data-act="pass">패스</button></div>
-      <p class="dim small center">증거금 ${ui.pct}% 더 넣고, 익절·손절을 이번 판정(지금 가격 기준, 익절 2 : 손절 1)으로 다시 걸어요</p>` : ''}`;
+      <p class="dim small center">증거금 ${manualPct(true)}% 더 넣고, 익절·손절을 다시 걸어요 — ${manualExits(m, p.side, p.lev).how}</p>` : ''}`;
   } else {
     const t = S.tickers[ui.sym];
     const px = (t && t.last) || m.price;
@@ -923,8 +949,9 @@ function renderPosBox() {
     const fm = S.settings.auto.follow || 'paper';
     const autoOn = fm === 'all' || (fm === 'paper' && S.mode === 'paper');
     const autoSym = !!(S.run && S.run.on && (S.run.env || 'paper') === S.mode && (S.run.symbols || []).includes(ui.sym));
-    extra = autoOn ? '' : autoSym ? autoWhy(ui.sym) : stale ? '<p class="dim small center">30분 넘은 판정이라 진입 버튼을 숨겼어요 — 사무실에서 회의를 다시 열어주세요</p>' : `<div class="follow-row"><button type="button" class="btn big ${m.final}" data-act="follow">이 판정대로 ${S.mode === 'paper' ? '모의 ' : ''}진입 (${m.final === 'long' ? '롱' : '숏'})</button><button type="button" class="btn big pass" data-act="pass">패스</button></div>
-      <p class="dim small center">증거금 ${ui.pct}% · ${ui.lev}배 · 손절·목표는 판정 % 거리 그대로 지금 가격 기준으로 걸려요</p>`;
+    const mLev = manualLev(m, true);
+    extra = autoOn ? '' : autoSym ? autoWhy(ui.sym) : stale ? `<p class="dim small center">${manualCfg().maxAgeMin}분 넘은 판정이라 진입 버튼을 숨겼어요 — 사무실에서 회의를 다시 열어주세요</p>` : lowConf ? `<p class="dim small center" id="lowconf">확신도 ${m.conf}%라 진입 버튼을 숨겼어요 — 회의 진입 설정에서 ${manualCfg().minConf}% 이상만 진입하게 했어요</p>` : `<div class="follow-row"><button type="button" class="btn big ${m.final}" data-act="follow">이 판정대로 ${S.mode === 'paper' ? '모의 ' : ''}진입 (${m.final === 'long' ? '롱' : '숏'})</button><button type="button" class="btn big pass" data-act="pass">패스</button></div>
+      <p class="dim small center" id="mplan">증거금 ${manualPct(true)}% · ${mLev}배 · ${manualExits(m, m.final, mLev).how}</p>`;
     if (autoOn) d.label = '회의 판정 · 지금 이 코인 포지션 없음';
   }
   vm.innerHTML = `<div class="pbox v-${d.side}"><div class="pbox-h"><b class="pbox-side">${d.side === 'long' ? 'LONG' : 'SHORT'}</b><span>${esc(d.label)}${Number.isFinite(d.mv) ? ` · 판정가 대비 <b id="pbmv">${signed(d.mv, 2)}%</b>` : ''}</span></div>
@@ -988,7 +1015,7 @@ async function drawChart() {
     if (sym !== ui.sym) return;
   }
   const m = S.meets[sym] || null;
-  chart.set(bars, posOf(sym), { on: ui.ind, tf: ui.tf, plan: m && m.plan && !isPassed(sym, m) && Date.now() - (m.decidedAt || 0) <= 30 * 60e3 ? m.plan : null });
+  chart.set(bars, posOf(sym), { on: ui.ind, tf: ui.tf, plan: m && m.plan && !isPassed(sym, m) && manualAgeOk(m) ? m.plan : null });
 }
 
 function updateRoe() {
@@ -1153,23 +1180,25 @@ async function onTradeClick(e) {
     case 'follow': {
       const m = S.meets[ui.sym] || null;
       if (!m || !m.plan) return;
-      if (Date.now() - (m.decidedAt || 0) > 30 * 60e3) { toast('30분 넘은 판정이에요 — 회의를 다시 열어주세요', true); return; }
+      if (!manualAgeOk(m)) { toast(`${manualCfg().maxAgeMin}분 넘은 판정이에요 — 회의를 다시 열어주세요`, true); return; }
+      if (!manualConfOk(m)) { toast(`확신도 ${m.conf}%라 진입 안 해요(회의 진입 설정 ${manualCfg().minConf}% 이상)`, true); return; }
       if (!S.client) { go('keys'); return; }
       const held = posOf(ui.sym);
       if (held) {
         if (held.side !== m.final) { toast('판정과 반대 방향 포지션이에요', true); return; }
-        const ap0 = anchorPlan(m);
-        if (await confirmSheet(`${short(ui.sym)} 판정대로 추가 매수`, [`증거금: 사용 가능 잔고의 ${ui.pct}%를 더 넣어요(배율 ${held.lev}배 그대로)`, `익절 ${fmtPrice(ap0.tp)} · 손절 ${fmtPrice(ap0.sl)}로 다시 걸어요(이번 판정 · 지금 가격 기준)`, S.mode === 'paper' ? '모의 투자 — 실제 돈은 쓰지 않아요.' : '실전 바이비트 계정에서 실제 돈으로 체결돼요.'], '추가 매수')) {
-          guard(() => addByVerdict(ui.sym, m, ui.pct), '판정대로 추가 매수했어요');
+        const ap0 = manualExits(m, held.side, held.lev);
+        if (await confirmSheet(`${short(ui.sym)} 판정대로 추가 매수`, [`증거금: 사용 가능 잔고의 ${manualPct(true)}%를 더 넣어요(배율 ${held.lev}배 그대로)`, `익절 ${fmtPrice(ap0.tp)} · 손절 ${fmtPrice(ap0.sl)}로 다시 걸어요(${ap0.how})`, S.mode === 'paper' ? '모의 투자 — 실제 돈은 쓰지 않아요.' : '실전 바이비트 계정에서 실제 돈으로 체결돼요.'], '추가 매수')) {
+          guard(() => addByVerdict(ui.sym, m, manualPct(true)), '판정대로 추가 매수했어요');
         }
         break;
       }
+      const mlev = manualLev(m, true); const mpct = manualPct(true); const mex = manualExits(m, m.final, mlev);
       const ok = await confirmSheet(`${short(ui.sym)} 판정대로 ${m.final === 'long' ? '롱' : '숏'} 진입`, [
-        `증거금: 사용 가능 잔고의 ${ui.pct}% · ${ui.lev}배`,
-        `손절 ${fmtPrice(anchorPlan(m).sl)} · 목표 ${fmtPrice(anchorPlan(m).tp)} (판정 거리 그대로, 지금 가격 기준)`,
+        `증거금: 사용 가능 잔고의 ${mpct}% · ${mlev}배`,
+        `손절 ${fmtPrice(mex.sl)} · 목표 ${fmtPrice(mex.tp)} (${mex.how})`,
         S.mode === 'paper' ? '모의 투자 — 실제 돈은 쓰지 않아요.' : '실전 바이비트 계정에서 실제 돈으로 체결돼요.',
       ], '진입하기');
-      if (ok) { const ap = anchorPlan(m); guard(() => act.openManual({ sym: ui.sym, side: m.final, pct: ui.pct, lev: ui.lev, tpPrice: ap.tp, slPrice: ap.sl, src: 'office' }), '판정대로 진입했어요'); }
+      if (ok) { const ex = manualExits(m, m.final, mlev); guard(() => act.openManual({ sym: ui.sym, side: m.final, pct: mpct, lev: mlev, tpPrice: ex.tp, slPrice: ex.sl, src: 'office' }), '판정대로 진입했어요'); }
       break;
     }
     case 'tp': guard(() => act.setTpPct({ sym: ui.sym, tpPct: v }), v ? '익절을 걸었어요' : '익절을 없앴어요'); break;
@@ -1376,6 +1405,7 @@ const RENDER = {
       <button type="button" data-go="paper"><b>모의 투자</b><span>${S.mode === 'paper' ? '사용 중 · ' : ''}시작 금액·초기화</span></button>
       <button type="button" data-go="keys"><b>실전 바이비트 연결</b><span>${S.key ? `연결됨 · ${esc(S.key.apiKey.slice(0, 4))}••••` : cloud.enabled() && cloud.vault() ? '연결 안 됨 · 🔑 다른 기기 키 있음' : '연결 안 됨'}</span></button>
       <button type="button" data-go="auto"><b>오토 모드 설정</b><span>진입 신호·배율·비중·익절·추가 진입·자동 손절</span></button>
+      <button type="button" data-go="manual"><b>🗳 회의 진입 설정(수동)</b><span>사무실에서 직접 연 회의로 진입할 때 · 증거금·배율·익절/손절·최소 확신도·판정 바로 진입</span></button>
       <button type="button" data-go="pro"><b>⚡ 프로 모드 설정 · 변동성 레이더</b><span>날씨별 배율·폭풍 비중 줄임·거미줄 진입·뉴스·BTC 뚜렷 등 켬/끔 · 코인별 날씨</span></button>
       <button type="button" data-go="cloud"><b>☁ 24시간 서버 ${cloud.enabled() ? '· 연결됨' : '· 로그인'}</b><span>${cloud.enabled() ? `${esc(cloud.email())} · ${beatText()}` : 'Google로 로그인하면 폰·패드를 꺼도 모의 투자·오토 모드가 계속 돌아요'}</span></button>
       ${sync.enabled() ? `<button type="button" data-go="sync"><b>깃허브 기기 연동 (예전 방식)</b><span>연결됨 · ${esc(sync.deviceName())} · ${sync.isLeader() ? '작동 중' : '보는 중'} · 24시간 서버 로그인으로 바꾸는 걸 추천해요</span></button>` : ''}
@@ -1630,10 +1660,7 @@ const RENDER = {
         <p class="dim">둘 다 = 규칙은 '판단하는 봉'마다, 회의는 아래 '회의 주기'마다 따로 판단해요. 한 코인엔 포지션이 하나라서 먼저 들어간 쪽이 끝날 때까지 관리해요. 회의로 들어간 매매는 판정의 손절·목표가로 걸고 물타기를 안 해요. 결과는 사무실 '내 거래 결과'에서 규칙/회의로 나눠 보여요.</p>
         <span class="lbl">회의 주기 (둘 다일 때)</span>
         <div class="seg">${[['1', '1분'], ['5', '5분'], ['15', '15분'], ['60', '1시간']].map(([v, l]) => `<button type="button" data-otf="${v}" class="${(a.officeTf || '15') === v ? 'on' : ''}">${l}</button>`).join('')}</div></section>
-      <section class="card"><div class="card-h"><b>회의 시작 → 판정 바로 진입</b></div>
-        <div class="seg" id="folseg"><button type="button" data-fol="off" class="${a.follow === 'off' ? 'on' : ''}">끔</button><button type="button" data-fol="paper" class="${(a.follow || 'paper') === 'paper' ? 'on' : ''}">모의만</button><button type="button" data-fol="all" class="${a.follow === 'all' ? 'on' : ''}">모의+실전</button></div>
-        <p class="dim">사무실에서 회의 시작을 눌러 LONG/SHORT가 나오면 버튼 없이 바로 진입해요. 증거금 = 1차 증거금(%) · 배율 = 위 배율, 손절·목표 = 판정 가격. 그 코인에 이미 포지션이 있으면 건너뛰어요.</p>
-        <p class="warn">모의+실전은 실제 돈으로 바로 주문돼요.</p></section>
+      <button type="button" class="btn ghost wide" data-act="manual">🗳 사무실에서 직접 연 회의로 진입하는 설정(판정 바로 진입 포함)은 '회의 진입 설정(수동)'에 있어요</button>
       <section class="card"><div class="card-h"><b>판단하는 봉</b></div>
         <div class="seg" id="tfseg"><button type="button" data-atf="5" class="${(a.tf || '5') === '5' ? 'on' : ''}">5분봉</button><button type="button" data-atf="15" class="${a.tf === '15' ? 'on' : ''}">15분봉</button><button type="button" data-atf="60" class="${a.tf === '60' ? 'on' : ''}">1시간봉</button></div>
         <p class="dim">이 봉이 닫힐 때마다 신호·물타기를 판단해요. 백테스트에서 좋았던 쪽을 고르세요.</p></section>
@@ -1692,7 +1719,6 @@ const RENDER = {
     let syms = [...a.symbols];
     let src = ['office', 'both'].includes(a.source) ? a.source : 'rule';
     let otf = a.officeTf || '15';
-    let fol = a.follow || 'paper';
     let atf = a.tf || '5';
     let aexit = a.exit === 'atr' ? 'atr' : 'roe';
     const rsel = el.querySelector('#f-rule');
@@ -1702,11 +1728,6 @@ const RENDER = {
       if (xb) { aexit = xb.dataset.exit; el.querySelectorAll('[data-exit]').forEach((x) => x.classList.toggle('on', x === xb)); return; }
       const tb = e.target.closest('[data-atf]');
       if (tb) { atf = tb.dataset.atf; el.querySelectorAll('[data-atf]').forEach((x) => x.classList.toggle('on', x === tb)); return; }
-      const fb = e.target.closest('[data-fol]');
-      if (fb) {
-        if (fb.dataset.fol === 'all' && fol !== 'all' && !(await confirmSheet('실전에서도 자동 진입', ['실전일 때 회의 판정이 나오면 확인 없이 실제 돈으로 바로 주문해요.', '원금 손실이 날 수 있어요.'], '켜기', true))) return;
-        fol = fb.dataset.fol; el.querySelectorAll('[data-fol]').forEach((x) => x.classList.toggle('on', x === fb)); return;
-      }
       const ob = e.target.closest('[data-otf]');
       if (ob) { otf = ob.dataset.otf; el.querySelectorAll('[data-otf]').forEach((x) => x.classList.toggle('on', x === ob)); return; }
       const sb = e.target.closest('[data-src]');
@@ -1723,7 +1744,8 @@ const RENDER = {
       const b = e.target.closest('[data-act]');
       if (!b) return;
       if (b.dataset.act === 'pro') { go('pro'); return; }
-      if (b.dataset.act === 'defaults') { S.settings = merge(null); await saveSettings(); RENDER.auto(); toast('기본값으로 돌렸어요'); return; }
+      if (b.dataset.act === 'manual') { go('manual'); return; }
+      if (b.dataset.act === 'defaults') { S.settings = { ...S.settings, auto: { ...merge(null).auto, follow: a.follow } }; await saveSettings(); RENDER.auto(); toast('오토 설정을 기본값으로 돌렸어요(프로·회의 진입 설정은 그대로)'); return; }
       if (b.dataset.act !== 'save') return;
       if (!syms.length) { toast('종목을 하나 이상 고르세요', true); return; }
       const n = (id, min, max) => {
@@ -1738,8 +1760,9 @@ const RENDER = {
           d[inp.dataset.k] = inp.dataset.k === 'cond' ? inp.value : Math.min(100, Math.max(0, Number(inp.value) || 0));
         });
         S.settings = {
+          ...S.settings,
           auto: {
-            ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, follow: fol, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
+            ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
             maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
@@ -2075,6 +2098,59 @@ const RENDER = {
       await saveSettings();
       toast(`${name} ${next ? '켰어요' : '껐어요'}`);
       RENDER.pro();
+    };
+  },
+
+  manual() {
+    const el = screenBody('manual');
+    const M = manualCfg();
+    const a = S.settings.auto;
+    let fol = a.follow || 'paper';
+    let lm = M.levMode; let ex = M.exit;
+    const seg = (key, cur, opts) => `<div class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button type="button" data-${key}="${v}" class="${cur === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const fld = (id, label, v, min, max, step, unit) => `<label class="field"><span>${label}</span><input type="number" id="${id}" value="${v}" min="${min}" max="${max}" step="${step}" inputmode="decimal"><em>${unit}</em></label>`;
+    el.innerHTML = `<p class="dim small">사무실에서 <b>직접 회의를 열고</b> 나온 판정으로 진입할 때 쓰는 설정이에요. 오토 모드(자동 회의)는 오토 모드 설정을 따라요.</p>
+      <section class="card"><div class="card-h"><b>판정 바로 진입</b></div>
+        ${seg('fol', fol, [['off', '끔'], ['paper', '모의만'], ['all', '모의+실전']])}
+        <p class="dim">회의 시작을 눌러 LONG/SHORT가 나오면 버튼 없이 바로 진입해요(아래 설정대로). 같은 방향 포지션이 있으면 추가 매수, 반대 방향이면 건너뛰어요.</p>
+        <p class="warn">모의+실전은 실제 돈으로 바로 주문돼요.</p></section>
+      <section class="card"><div class="card-h"><b>증거금 · 배율</b></div>
+        ${fld('m-pct', '증거금(사용 가능 잔고의)', M.pct, 0, 50, 1, '%')}
+        <p class="dim small">0 = 매매 화면에서 고른 %(판정 바로 진입은 오토 1차 ${a.firstPct}%)</p>
+        <span class="lbl">배율</span>
+        ${seg('lm', lm, [['ui', '매매 화면 배율'], ['weather', '날씨별 배율'], ['fixed', '직접 정함']])}
+        ${fld('m-lev', '직접 정한 배율', M.lev, 1, 100, 1, '배')}
+        <p class="dim small">매매 화면 배율 = 진입 버튼은 매매 화면 슬라이더, 판정 바로 진입은 날씨별(꺼져 있으면 오토 ${a.lev}배). 실전은 ${LIMITS.maxLev}배까지만.</p></section>
+      <section class="card"><div class="card-h"><b>익절 · 손절</b></div>
+        ${seg('ex', ex, [['plan', '판정 거리 그대로'], ['roe', '직접 % 정함']])}
+        ${fld('m-tp', '익절(증거금 대비)', M.tpPct, 1, 500, 1, '%')}
+        ${fld('m-sl', '손절(증거금 대비)', M.slPct, 1, 99, 1, '%')}
+        <p class="dim small">판정 거리 그대로 = 회의가 정한 손절·목표까지 % 거리를 지금 가격에서 다시 잼. 직접 % = 위 익절·손절 %(예: 30배에 익절 20%면 가격 0.67%).</p></section>
+      <section class="card"><div class="card-h"><b>진입 조건</b></div>
+        ${fld('m-conf', '최소 확신도', M.minConf, 0, 95, 5, '% 이상')}
+        ${fld('m-age', '판정 유효 시간', M.maxAgeMin, 5, 240, 5, '분')}
+        <p class="dim small">확신도가 낮거나 유효 시간이 지난 판정은 진입 버튼을 숨기고, 판정 바로 진입도 안 해요. 0% = 제한 없음.</p></section>
+      <div class="row2"><button type="button" class="btn ghost" data-act="mdefaults">기본값으로</button><button type="button" class="btn primary" data-act="msave">저장</button></div>`;
+    el.onclick = async (e) => {
+      const sb = e.target.closest('[data-fol],[data-lm],[data-ex]');
+      if (sb) {
+        if (sb.dataset.fol) {
+          if (sb.dataset.fol === 'all' && fol !== 'all' && !(await confirmSheet('실전에서도 판정 바로 진입', ['실전일 때 회의 판정이 나오면 확인 없이 실제 돈으로 바로 주문해요.', '원금 손실이 날 수 있어요.'], '켜기', true))) return;
+          fol = sb.dataset.fol;
+        } else if (sb.dataset.lm) lm = sb.dataset.lm; else ex = sb.dataset.ex;
+        sb.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === sb));
+        return;
+      }
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      if (b.dataset.act === 'mdefaults') { S.settings = { ...S.settings, manual: { ...MANUAL } }; await saveSettings(); RENDER.manual(); toast('회의 진입 설정을 기본값으로 돌렸어요'); return; }
+      if (b.dataset.act !== 'msave') return;
+      const n = (id, min, max) => { const v = Number($(`#${id}`).value); if (!Number.isFinite(v)) throw new Error('숫자를 확인하세요'); return Math.min(max, Math.max(min, v)); };
+      try {
+        const manual = { pct: Math.round(n('m-pct', 0, 50)), levMode: lm, lev: Math.round(n('m-lev', 1, 100)), exit: ex, tpPct: n('m-tp', 1, 500), slPct: n('m-sl', 1, 99), minConf: Math.round(n('m-conf', 0, 95)), maxAgeMin: Math.round(n('m-age', 5, 240)) };
+        S.settings = { ...S.settings, manual, auto: { ...S.settings.auto, follow: fol } };
+        await saveSettings(); toast('회의 진입 설정을 저장했어요');
+      } catch (err) { toast(err.message, true); }
     };
   },
 

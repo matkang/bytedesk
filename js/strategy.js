@@ -61,13 +61,27 @@ export const DEFAULTS = Object.freeze({
   },
 });
 
+// 회의 진입 설정(수동, 3.3.5~): 사무실에서 직접 연 회의로 '이 판정대로 진입'할 때 · '판정 바로 따라가기'(auto.follow)도 이 값을 씀
+//   기본값 = 예전 동작 그대로(증거금·배율은 매매 화면 값, 익절·손절은 판정 거리, 확신도 제한 없음, 30분 지난 판정은 버튼 숨김)
+export const MANUAL = {
+  pct: 0,          // 증거금 = 사용 가능 잔고의 % (0 = 매매 화면에서 고른 %, 판정 바로 따라가기는 오토 1차 %)
+  levMode: 'ui',   // 'ui' = 매매 화면 배율(따라가기는 날씨별/오토 배율) · 'weather' = 날씨별 배율(꺼져 있으면 오토 배율) · 'fixed' = 아래 배율
+  lev: 20,
+  exit: 'plan',    // 'plan' = 판정 손절·목표 거리 그대로 · 'roe' = 아래 익절·손절 %(증거금 대비)
+  tpPct: 20,
+  slPct: 10,
+  minConf: 0,      // 확신도가 이보다 낮으면 진입 버튼 숨김·따라가기 안 함(0 = 제한 없음)
+  maxAgeMin: 30,   // 판정이 이만큼(분) 지나면 진입 버튼 숨김
+};
+
 // 서버 실전 안전장치(서버가 이 값을 따라감 — 앱만 올리면 서버도 바뀜)
 export const LIMITS = { maxLev: 30 };
 
 export function merge(saved) {
   const d = structuredClone(DEFAULTS);
-  if (!saved) return d;
+  if (!saved) return { ...d, manual: { ...MANUAL } };
   return {
+    manual: { ...MANUAL, ...(saved.manual || {}) },
     auto: { ...d.auto, ...(saved.auto || {}), maxSymbols: d.auto.maxSymbols, dca: (saved.auto && Array.isArray(saved.auto.dca) && saved.auto.dca.length === 3) ? saved.auto.dca : d.auto.dca },
     pro: (() => {
       const pr = { ...d.pro, ...(saved.pro || {}), levByWeather: { ...d.pro.levByWeather, ...((saved.pro || {}).levByWeather || {}) } };
