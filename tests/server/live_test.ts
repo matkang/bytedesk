@@ -22,6 +22,13 @@ function filt(rows: any[], q: URLSearchParams) {
 const PK: Record<string, string[]> = { kv: ['user_id', 'key'], live_key: ['user_id'], notify: ['user_id'], trades: ['user_id', 'mode', 'sym', 'at'], app_versions: ['commit'], app_secret: ['key'] };
 let bars: any[] = []; let t0 = Math.floor(Date.now() / 300e3) * 300e3 - 1000 * 300e3; let px = 60000;
 for (let i = 0; i < 1000; i++) { const o = px; px = px * (1 - 0.0004 + Math.sin(i / 9) * 0.002); bars.push([String(t0 + i * 300e3), String(o), String(Math.max(o, px) * 1.001), String(Math.min(o, px) * 0.999), String(px), '10', '600000']); }
+let NEWS_HITS = 0; let NEWS_FAIL = false;
+const NEWS_XML = `<?xml version="1.0"?><rss><channel><title>뉴스</title>
+<item><title>비트코인 4년 주기 유지…BTC 어디까지 하락? - BeInCrypto</title><link>https://news.google.com/rss/articles/AAA?oc=5</link><pubDate>${new Date(Date.now() - 2 * 3600e3).toUTCString()}</pubDate><source url="https://beincrypto.com">BeInCrypto</source></item>
+<item><title>[시세] 비트코인 &quot;4만 1,949달러&quot; 지킬까 &amp; 롱 청산 - 코인리더스</title><link>https://news.google.com/rss/articles/BBB?oc=5</link><pubDate>${new Date(Date.now() - 4 * 3600e3).toUTCString()}</pubDate><source url="https://coinreaders.com">코인리더스</source></item>
+<item><title><![CDATA[가장 최근 <b>기사</b>]]></title><link>https://news.google.com/rss/articles/CCC</link><pubDate>${new Date(Date.now() - 600e3).toUTCString()}</pubDate><source url="https://x.kr">엑스</source></item>
+<item><title>나쁜 링크 기사</title><link>javascript:alert(1)</link><pubDate>${new Date().toUTCString()}</pubDate><source url="https://y.kr">와이</source></item>
+</channel></rss>`;
 globalThis.fetch = async (input: any, init: any = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url);
   const method = (init.method || 'GET').toUpperCase();
@@ -54,6 +61,7 @@ globalThis.fetch = async (input: any, init: any = {}) => {
     if (method === 'PATCH') { const hit = filt(rows, url.searchParams); hit.forEach((r) => Object.assign(r, body)); return J(hit); }
     if (method === 'DELETE') { const hit = new Set(filt(rows, url.searchParams)); DB[tbl] = rows.filter((r) => !hit.has(r)); return J(null, 204); }
   }
+  if (url.host === 'news.google.com') { NEWS_HITS += 1; if (NEWS_FAIL) return new Response('no', { status: 503 }); return new Response(NEWS_XML, { headers: { 'content-type': 'application/rss+xml' } }); }
   if (url.host === 'api.telegram.org') {
     if (url.pathname.endsWith('/sendMessage')) { TG.push(body.text); return J({ ok: true, result: {} }); }
     if (url.pathname.endsWith('/getUpdates')) { const off = body.offset; const r = off === -1 ? tgUpdates.slice(-1) : tgUpdates.filter((u) => u.update_id >= off); return J({ ok: true, result: r }); }
@@ -319,5 +327,22 @@ await core.brakeAlert('bk', await core.getNotify('bk'), { ...runK, on: false, pa
 ok('BK3 끝난 브레이크·꺼진 오토는 안 보냄', TG.length === tg0 + 1);
 await core.brakeAlert('bk', await core.getNotify('bk'), { ...runK, env: 'paper', pauseUntil: runK.pauseUntil + 5e6 }, []);
 ok('BK4 새로 걸린 브레이크는 다시 알림(모의 표시)', TG.length === tg0 + 2 && /^⏸ \[모의\] 손실 브레이크 — 연달아 손실이 나서/.test(TG[TG.length - 1]), String(TG[TG.length - 1]));
+// ⑫ 뉴스(회의 분석 근거): 구글 뉴스 RSS → 제목·출처·링크·시각, 10분 보관, 못 받으면 마지막 것
+{
+  const r1 = await core.news('BTCUSDT');
+  const it = r1.items as any[];
+  ok('NW1 뉴스 3개(나쁜 링크 빼고) · 최신순 · 제목 끝 출처 떼고 기호 되돌림', it.length === 3 && it[0].title === '가장 최근 기사' && it[1].title === '비트코인 4년 주기 유지…BTC 어디까지 하락?' && it[1].src === 'BeInCrypto' && it[2].title === '[시세] 비트코인 "4만 1,949달러" 지킬까 & 롱 청산' && it[2].src === '코인리더스' && it.every((x) => x.link.startsWith('https://') && x.at > 0), JSON.stringify(it));
+  const h = NEWS_HITS;
+  const r2 = await core.news('BTCUSDT');
+  ok('NW2 10분 안엔 다시 안 받음', NEWS_HITS === h && r2.cached === true);
+  let bad = '';
+  try { await core.news('ABCUSDT'); } catch (e) { bad = String(e.message); }
+  ok('NW3 모르는 코인은 거절', bad === '모르는 코인');
+  NEWS_FAIL = true;
+  let err = '';
+  try { await core.news('ETHUSDT'); } catch (e) { err = String(e.message); }
+  ok('NW4 처음부터 못 받으면 오류', err === '뉴스 503', err);
+  NEWS_FAIL = false;
+}
 console.log(`\n총 ${pass + fail}개 중 통과 ${pass}개`);
 Deno.exit(0);

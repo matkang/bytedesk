@@ -2,7 +2,7 @@
 // 이 앱이 연 매매만 관리한다(직접 연 포지션은 건드리지 않음). 한 기기에서 탭 하나만 돌도록 Web Locks로 잠근다.
 import { S, emit, log, saveRun, posOf, unit, tagTrade } from './state.js';
 import { explain, roundStep } from './bybit.js';
-import { analyze, entryPlan, tpPrice, autoSlPrice, fixedSlPrice, dcaDue, short, needsHtf, htfTrend, atrExits, marketTrend } from './strategy.js';
+import { analyze, entryPlan, tpPrice, autoSlPrice, fixedSlPrice, dcaDue, short, needsHtf, htfTrend, atrExits, marketTrend, firstPctFor, webPlan, webWant } from './strategy.js';
 
 let refreshFn = async () => {};
 let meetingFn = null;
@@ -148,8 +148,9 @@ export async function start(opts) {
     maxTrades: opts.maxTrades ?? a.maxTrades,
     symbols: (opts.symbols || a.symbols).slice(0, a.maxSymbols),
     count: countToday,
-    trades: carried, // sym → { side, stage, openedAt, lastAddAt }
+    trades: carried, // sym → { side, stage, openedAt, lastAddAt, web? }
     env: S.client.env,
+    ...(S.run && S.run.webStat && S.run.env === S.client.env ? { webStat: S.run.webStat } : {}), // 거미줄로 본 이득은 다시 켜도 이어서 셈
     ...(S.client.env === 'live' && runnerFn() === 'server' ? { runner: 'server' } : deviceId ? { device: deviceId, deviceName, hb: Date.now() } : {}),
   };
   // 이미 열려 있는 포지션은 내 매매가 아님 — 건드리지 않음
@@ -205,6 +206,8 @@ async function watchdog() {
   for (const sym of Object.keys(S.run.trades)) {
     if (!posOf(sym)) await serial(sym, () => finish(sym));
   }
+  // 거미줄 진입: 남은 칸이 있으면 지금 가격으로 채울 차례인지 봄
+  for (const [sym, t] of Object.entries(S.run.trades)) if (t.web && t.web.done < t.web.n && posOf(sym)) serial(sym, () => webFill(sym));
   const busy = Object.keys(S.run.trades).length;
   if (timeUp() && !busy) await stop('정한 시간이 끝남');
   else if (S.run.count >= S.run.maxTrades && !S.run.fullLogged) { // 오늘 횟수 끝 → 멈추지 않고 내일 0시까지 새 진입만 쉼
@@ -420,7 +423,14 @@ async function followAdd(sym, pos, t, an, cfg, due) {
   const max = Number.isFinite(cfg.addMax) ? cfg.addMax : 3;
   if (max <= 0 || timeUp()) return;
   if ((t.adds || 0) >= max) return;
-  if (Date.now() - (t.lastAddAt || t.openedAt || 0) < (cfg.addGapMin ?? 15) * 60e3) return;
+  // 추가 진입 속도 조절(프로): BTC 15분 흐름이 이 포지션과 같은 방향이면 간격을 절반으로
+  let gapMin = cfg.addGapMin ?? 15;
+  let fast = false;
+  if (S.settings.pro && S.settings.pro.addSpeed && Date.now() - (t.lastAddAt || t.openedAt || 0) < gapMin * 60e3) {
+    const md = await marketDir();
+    if (md && md === (pos.side === 'long' ? 'up' : 'down')) { gapMin /= 2; fast = true; }
+  }
+  if (Date.now() - (t.lastAddAt || t.openedAt || 0) < gapMin * 60e3) return;
   const src = cfg.source || 'rule';
   S.run.seen = S.run.seen || {};
   // ① 규칙: 새 봉에서 같은 방향 신호
@@ -437,7 +447,7 @@ async function followAdd(sym, pos, t, an, cfg, due) {
       const late = lateToTp(pos, px);
       if (late) { log('info', sym, `[규칙] ${short(sym)} 이미 목표의 ${late}%까지 와서 추가 매수 안 함`); return; }
       if (await againstMarket(sym, pos.side, '규칙', '추가 매수')) return;
-      await addMore(sym, pos, t, 'rule', { an, px });
+      await addMore(sym, pos, t, 'rule', { an, px, fast });
       return;
     }
   }
@@ -467,7 +477,7 @@ async function followAdd(sym, pos, t, an, cfg, due) {
   if (await againstMarket(sym, pos.side, '회의', '추가 매수')) return;
   log('signal', sym, `[회의] ${short(sym)} ${m.summary} (확신도 ${m.conf}% · ${t.vote.n}번 연속 같은 방향)`);
   t.vote = null;
-  await addMore(sym, pos, t, 'office', { an, px: ap.px, ap });
+  await addMore(sym, pos, t, 'office', { an, px: ap.px, ap, fast });
 }
 
 // 이미 목표가 쪽으로 60% 넘게 간 포지션이면 그 %(늦은 추가 매수 막기), 아니면 0
@@ -477,7 +487,7 @@ function lateToTp(pos, px) {
   return prog >= 0.6 ? Math.round(prog * 100) : 0;
 }
 
-async function addMore(sym, pos, t, src, { an, px, ap }) {
+async function addMore(sym, pos, t, src, { an, px, ap, fast = false }) {
   const cfg = S.settings.auto;
   const inst = await S.market.instrument(sym);
   const w = await S.client.wallet();
@@ -502,7 +512,7 @@ async function addMore(sym, pos, t, src, { an, px, ap }) {
     exitTxt = ` · 익절 ${tp}${sl !== undefined ? ` · 손절 ${sl}` : ''}`;
   }
   await tagTrade(sym, t.src || src);
-  log('add', sym, `[${SRC_NAME[src]}] ${short(sym)} ${pos.side === 'long' ? '롱' : '숏'} 같은 방향 신호로 추가 매수 (${t.adds}/${cfg.addMax ?? 3}) · 증거금 ${plan.margin.toFixed(2)} ${unit()}${exitTxt}`);
+  log('add', sym, `[${SRC_NAME[src]}] ${short(sym)} ${pos.side === 'long' ? '롱' : '숏'} 같은 방향 신호로 추가 매수 (${t.adds}/${cfg.addMax ?? 3}) · 증거금 ${plan.margin.toFixed(2)} ${unit()}${exitTxt}${fast ? ' · 속도 조절(BTC 같은 방향이라 간격 절반)' : ''}`);
   await refreshFn();
 }
 
@@ -526,7 +536,83 @@ async function againstMarket(sym, side, tag, what = '진입') {
   return true;
 }
 
+// 멀티 포지션(프로) 끔: 오토 포지션이 다른 코인에 있으면(또는 막 들어가는 중이면) 새 진입 안 함
+let opening = null;
+function multiBlocked(sym, tag) {
+  if (!S.settings.pro || S.settings.pro.multi !== false) return false;
+  const other = Object.keys(S.run.trades).find((x) => x !== sym) || (opening && opening !== sym ? opening : null);
+  if (!other) return false;
+  log('info', sym, `[${tag}] ${short(sym)} 진입 신호지만 멀티 포지션이 꺼져 있어 건너뜀(${short(other)} 포지션 관리 중)`);
+  return true;
+}
+async function oneAtATime(sym, tag, fn) {
+  if (multiBlocked(sym, tag)) return;
+  opening = sym;
+  try { await fn(); } finally { if (opening === sym) opening = null; }
+}
+
+// 거미줄 진입(프로): 1차 수량을 칸으로 나눠 첫 칸만 바로 주문 — 나머지는 webFill이 채움. 나눌 수 없으면 null(한 번에 진입)
+function webStart(sym, plan, px, slDist, inst) {
+  const pro = S.settings.pro;
+  if (!pro || !pro.web) return null;
+  const w = webPlan({ qty: plan.qty, price: px, n: pro.webN || 10, inst, slDist });
+  if (!w) { log('info', sym, `${short(sym)} 금액이 작아 거미줄로 나눌 수 없어 한 번에 진입해요`); return null; }
+  return { ...w, done: 1, first: px, at: Date.now(), gain: 0 };
+}
+function webCount() {
+  S.run.webStat = S.run.webStat || { n: 0, full: 0, gain: 0 };
+  S.run.webStat.n += 1;
+}
+// 거미줄 남은 칸 채우기: 첫 가격보다 칸 간격만큼 밀릴 때마다 한 칸 · 5분 지나면 평단에 유리할 때 남은 칸 전부
+async function webFill(sym) {
+  const t = S.run && S.run.trades[sym];
+  if (!t || !t.web || t.web.done >= t.web.n || !mine()) return;
+  const p = posOf(sym);
+  const tk = S.tickers[sym];
+  if (!p || !tk || !tk.last) return;
+  const w = t.web;
+  const px = tk.last;
+  const k = webWant(w, t.side, px, p.avg) - w.done;
+  if (k <= 0) return;
+  const inst = await S.market.instrument(sym);
+  const qty = roundStep(w.slice * k, inst.step);
+  try {
+    await S.client.marketOrder({ symbol: sym, side: t.side === 'long' ? 'Buy' : 'Sell', qty, linkId: `bd-${Date.now()}` });
+  } catch (e) {
+    w.n = w.done; // 잔고 부족 등 — 남은 칸은 접고 지금 크기로 관리(같은 주문을 계속 시도하지 않게)
+    await saveRun();
+    log('err', sym, `${short(sym)} 거미줄 남은 칸을 못 채웠어요(${explain(e)}) — 지금 크기로 관리해요`);
+    return;
+  }
+  const dir = t.side === 'long' ? 1 : -1;
+  const g = dir * (w.first - px) * Number(qty); // 첫 가격에 다 샀을 때보다 아낀 돈
+  w.done += k;
+  w.gain = (w.gain || 0) + g;
+  const st = S.run.webStat || (S.run.webStat = { n: 1, full: 0, gain: 0 });
+  st.gain += g;
+  if (w.done >= w.n) st.full += 1;
+  await saveRun();
+  await refreshFn();
+  const p2 = posOf(sym);
+  let exitTxt = '';
+  if (p2) {
+    if (t.sl) { await S.client.setTpSl(sym, { tp: t.tp, sl: t.sl }); exitTxt = ` · 익절 ${t.tp} · 손절 ${t.sl} 그대로`; } // 회의·ATR: 처음 정한 가격 그대로
+    else { // 익절 %: 새 평단 기준으로 다시
+      const cfg = S.settings.auto;
+      const tp = roundStep(tpPrice(p2.avg, p2.side, p2.lev, cfg.tpPct), inst.tick);
+      await S.client.setTpSl(sym, { tp });
+      if (cfg.slPct > 0 || (cfg.autoSl && t.stage >= cfg.slAfterStage)) await placeSl(sym, p2, inst, t.stage);
+      exitTxt = ` · 익절 ${tp}`;
+    }
+  }
+  const why = webWant(w, t.side, px, 0) >= w.done ? '밀린 만큼' : '5분 지나 평단에 유리해서';
+  log('add', sym, `${short(sym)} 거미줄 ${w.done}/${w.n}칸 채움(${why}) · 첫 가격보다 ${(Math.abs(px / w.first - 1) * 100).toFixed(2)}% ${dir * (w.first - px) >= 0 ? '유리' : '불리'}${exitTxt}`);
+}
+
 async function openOffice(sym, m, an, meta = null) {
+  return oneAtATime(sym, '회의', () => openOffice0(sym, m, an, meta));
+}
+async function openOffice0(sym, m, an, meta = null) {
   const cfg = S.settings.auto;
   if (await againstMarket(sym, m.final, '회의')) return;
   const ap = planFn ? planFn(m) : null;
@@ -535,28 +621,34 @@ async function openOffice(sym, m, an, meta = null) {
   const inst = await S.market.instrument(sym);
   const lev = Math.min(levFor(sym), inst.maxLev);
   const w = await S.client.wallet();
-  const plan = entryPlan({ available: w.available, price: ap.px, lev, pct: cfg.firstPct, inst });
+  const tier = an && an.weather ? an.weather.tier : null;
+  const pct = firstPctFor(cfg.firstPct, tier, S.settings.pro); // 폭풍 비중 줄임(켜져 있으면)
+  const plan = entryPlan({ available: w.available, price: ap.px, lev, pct, inst });
   if (plan.tooSmall) { log('err', sym, `${short(sym)} 잔고가 적어 최소 주문 수량(${plan.minQty})을 못 맞춰요`); return; }
   await S.client.setLeverage(sym, lev);
   const tp = roundStep(ap.tp, inst.tick);
   const sl = roundStep(ap.sl, inst.tick);
-  await S.client.marketOrder({ symbol: sym, side: m.final === 'long' ? 'Buy' : 'Sell', qty: roundStep(plan.qty, inst.step), tp, sl, linkId: `bd-${Date.now()}` });
-  S.run.trades[sym] = { side: m.final, stage: 1, openedAt: Date.now(), lev, src: 'office', tp: Number(tp), sl: Number(sl), conf: m.conf };
+  const web = webStart(sym, plan, ap.px, Math.abs(ap.px - ap.sl), inst);
+  await S.client.marketOrder({ symbol: sym, side: m.final === 'long' ? 'Buy' : 'Sell', qty: roundStep(web ? web.slice : plan.qty, inst.step), tp, sl, linkId: `bd-${Date.now()}` });
+  S.run.trades[sym] = { side: m.final, stage: 1, openedAt: Date.now(), lev, src: 'office', tp: Number(tp), sl: Number(sl), conf: m.conf, ...(web ? { web } : {}) };
+  if (web) webCount();
   if (S.run.ovote) delete S.run.ovote[sym];
   await saveRun();
   await tagTrade(sym, 'office', meta || { conf: m.conf, side: m.final });
-  log('open', sym, `[회의] ${short(sym)} ${m.final === 'long' ? '롱' : '숏'} 진입 · ${lev}배 · 증거금 ${plan.margin.toFixed(2)} ${unit()} · 익절 ${tp} · 손절 ${sl}`);
+  log('open', sym, `[회의] ${short(sym)} ${m.final === 'long' ? '롱' : '숏'} 진입 · ${lev}배 · 증거금 ${plan.margin.toFixed(2)} ${unit()}${pct < cfg.firstPct ? `(폭풍이라 ${S.settings.pro.stormFirstCut}% 줄임)` : ''}${web ? ` · 거미줄 1/${web.n}칸 먼저(다 채우면 이 증거금)` : ''} · 익절 ${tp} · 손절 ${sl}`);
   await refreshFn();
 }
 
 async function open(sym, side, an, px, src = 'rule', meta = null) {
+  return oneAtATime(sym, SRC_NAME[src] || '규칙', () => open0(sym, side, an, px, src, meta));
+}
+async function open0(sym, side, an, px, src = 'rule', meta = null) {
   const cfg = S.settings.auto;
   if (await againstMarket(sym, side, SRC_NAME[src] || '규칙')) return;
   const pro = S.settings.pro;
   const inst = await S.market.instrument(sym);
   const lev = Math.min(levFor(sym), inst.maxLev);
-  let pct = cfg.firstPct;
-  if (pro.on && an.weather.tier === 'storm') pct *= (1 - pro.stormFirstCut / 100);
+  const pct = firstPctFor(cfg.firstPct, an.weather && an.weather.tier, pro); // 폭풍 비중 줄임(켜져 있으면)
   const w = await S.client.wallet();
   const atrMode = cfg.exit === 'atr' && an.atr > 0;
   let plan;
@@ -571,12 +663,14 @@ async function open(sym, side, an, px, src = 'rule', meta = null) {
   const ex = atrMode ? atrExits(px, side, an.atr, cfg) : null;
   const tp = roundStep(ex ? ex.tp : tpPrice(px, side, lev, cfg.tpPct), inst.tick);
   const sl0 = ex ? roundStep(ex.sl, inst.tick) : cfg.slPct > 0 ? roundStep(fixedSlPrice(px, side, lev, cfg.slPct), inst.tick) : undefined;
-  await S.client.marketOrder({ symbol: sym, side: side === 'long' ? 'Buy' : 'Sell', qty: roundStep(plan.qty, inst.step), tp, sl: sl0, linkId: `bd-${Date.now()}` });
-  S.run.trades[sym] = { side, stage: 1, openedAt: Date.now(), lev, src, ...(ex ? { tp: Number(tp), sl: Number(sl0) } : {}) };
+  const web = webStart(sym, plan, px, sl0 ? Math.abs(px - Number(sl0)) : (an.atr > 0 ? an.atr * 1.5 : 0), inst);
+  await S.client.marketOrder({ symbol: sym, side: side === 'long' ? 'Buy' : 'Sell', qty: roundStep(web ? web.slice : plan.qty, inst.step), tp, sl: sl0, linkId: `bd-${Date.now()}` });
+  S.run.trades[sym] = { side, stage: 1, openedAt: Date.now(), lev, src, ...(ex ? { tp: Number(tp), sl: Number(sl0) } : {}), ...(web ? { web } : {}) };
+  if (web) webCount();
   if (meta && S.run.ovote) delete S.run.ovote[sym]; // 진입했으니 연속 판정은 처음부터
   await saveRun();
   await tagTrade(sym, src, meta || (an && an.signal ? { side, strength: an.signal.strength } : null));
-  log('open', sym, `${(S.settings.auto.source || 'rule') === 'both' ? `[${SRC_NAME[src]}] ` : ''}${short(sym)} ${side === 'long' ? '롱' : '숏'} 1차 진입 · ${lev}배 · 증거금 ${plan.margin.toFixed(2)} ${unit()} · 익절 ${tp}${sl0 ? ` · 손절 ${sl0}` : ''}`);
+  log('open', sym, `${(S.settings.auto.source || 'rule') === 'both' ? `[${SRC_NAME[src]}] ` : ''}${short(sym)} ${side === 'long' ? '롱' : '숏'} 1차 진입 · ${lev}배 · 증거금 ${plan.margin.toFixed(2)} ${unit()}${pct < cfg.firstPct ? `(폭풍이라 ${pro.stormFirstCut}% 줄임)` : ''}${web ? ` · 거미줄 1/${web.n}칸 먼저(다 채우면 이 증거금)` : ''} · 익절 ${tp}${sl0 ? ` · 손절 ${sl0}` : ''}`);
   await refreshFn();
   const p = posOf(sym);
   if (p && !ex && cfg.autoSl && cfg.slAfterStage <= 1) await placeSl(sym, p, inst, 1);

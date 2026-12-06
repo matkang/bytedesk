@@ -36,9 +36,9 @@ with sync_playwright() as pw:
     pg.click('[data-act=btrun]')
     ok = wait_done(pg)
     el = time.time() - t0
-    check('T2 1년 15분봉 3코인 백테스트 끝남', ok and '끝' in txt(pg, '#bt-prog'), f"{el:.0f}초 · {txt(pg, '#bt-prog')}")
+    check('T2 1년 15분봉 5코인(기본) 백테스트 끝남', ok and '끝' in txt(pg, '#bt-prog'), f"{el:.0f}초 · {txt(pg, '#bt-prog')}")
     rc = getattr(m, 'range_calls', 0) - getattr(m, 'min_calls', 0)
-    check('T3 1년치를 1000개씩 나눠 받음(코인당 약 36번)', 100 <= rc <= 115, f'{rc}번')
+    check('T3 1년치를 1000개씩 나눠 받음(코인당 약 36번 × 5코인)', 170 <= rc <= 190, f'{rc}번')
     check('T4 펀딩비 기록도 받음', getattr(m, 'fund_calls', 0) >= 3, str(getattr(m, 'fund_calls', 0)))
     st = txt(pg, '#bt-detail')
     check('T5 수익률·승률·최대 낙폭·거래 표시', all(k in st for k in ['수익률', '승률', '최대 낙폭', '거래', '손익비', '수수료', '펀딩비', '최장 연패']), st[:200].replace('\n', ' '))
@@ -84,7 +84,8 @@ with sync_playwright() as pw:
     pg.goto(URL + '#backtest'); pg.wait_for_timeout(400)
     pg.click('[data-btf="5"]')
     check('T19b 5분봉은 6개월까지만', not pg.query_selector('[data-bdays="365"]') and 'on' in pg.get_attribute('[data-bdays="180"]', 'class'))
-    for s in ['XRPUSDT', 'DOGEUSDT']: pg.click(f'[data-bsym={s}]')
+    for s in ['XRPUSDT', 'DOGEUSDT']:  # 3.2.0부터 5코인이 기본으로 켜져 있음 — 꺼져 있을 때만 켬
+        if 'on' not in (pg.get_attribute(f'[data-bsym={s}]', 'class') or ''): pg.click(f'[data-bsym={s}]')
     m.range_calls = 0
     t0 = time.time(); pg.click('[data-act=btcmp]'); ok = wait_done(pg, 240)
     check('T20 최대 조건(5분봉 6개월·5코인·8설정)도 끝남', ok and '끝' in txt(pg, '#bt-prog') and len(pg.query_selector_all('.bt-cmp tbody tr')) == 10, f'{time.time() - t0:.0f}초 · {txt(pg, "#bt-prog")}')

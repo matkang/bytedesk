@@ -3,7 +3,7 @@
 //   여러 '바꿔 볼 규칙'(VARIANTS)을 같은 데이터로 비교. 사용: node office_bt.mjs [변형이름...]
 import { readFileSync, readdirSync } from 'node:fs';
 import { meeting } from '../js/analysis.js';
-import { DEFAULTS, marketTrend, htfTrend } from '../js/strategy.js';
+import { DEFAULTS, marketTrend, htfTrend, weather } from '../js/strategy.js';
 import { ema, rsi, atr, bb } from '../js/ind.js';
 
 const DIR = new URL('./bt_data/', import.meta.url);
@@ -65,7 +65,7 @@ function verdicts(sym) {
       pb: (c5[z] - bd.lo[z]) / (bd.up[z] - bd.lo[z] || 1), rsi15: r15[q],
       a15, a60, hi20: Math.max(...box.map((b) => b.h)), lo20: Math.min(...box.map((b) => b.l)), c15: c15[q],
       h1s: e20[j] > e50[j] && e20[j] > e20[j - 3] ? 'up' : e20[j] < e50[j] && e20[j] < e20[j - 3] ? 'down' : null,
-      i, T, m, px, mkt: marketTrend(bt15),
+      i, T, m, px, mkt: marketTrend(bt15), tier: weather(b5).tier,
       h1: e20[j] > e50[j] ? 'up' : 'down',
       h200: htfTrend(b60),
       h1slope: (e20[j] - e20[j - 3]) / e20[j] * 100,
@@ -116,7 +116,7 @@ function simulate(sym, vs, v) {
         const y = byI[k];
         const ok = y && y.m.final === side && y.m.plan && y.m.conf >= 75;
         votes = ok ? votes + 1 : 0;
-        if (ok && votes >= 2 && k - lastAdd >= 3) {
+        if (ok && votes >= 2 && k - lastAdd >= (v.addSpeed && y.mkt === (side === 'long' ? 'up' : 'down') ? 2 : 3)) { // 속도 조절: BTC 흐름이 같은 방향이면 간격 절반(15분 → 10분, 5분봉 단위)
           const avg = units.reduce((a2, u) => a2 + u, 0) / units.length;
           const prog = (b.c - avg) / (curTp - avg);
           const btcBad = y.mkt && ((y.mkt === 'up' && side === 'short') || (y.mkt === 'down' && side === 'long'));
@@ -128,12 +128,48 @@ function simulate(sym, vs, v) {
         }
       }
     }
+    if (v.web) { // 거미줄 진입은 따로 흉내(아래 webSim)
+      const r = webSim(d, x, side, entry, sl, tp, slD, v.web);
+      if (!r) break;
+      const w0 = v.storm && x.tier === 'storm' ? 1 - v.storm / 100 : 1;
+      trades.push({ sym, side, conf: m.conf, at: x.T, bars: r.k - x.i, movePct: r.movePct * w0, roe: r.movePct * w0 * LEV, w: r.fill * w0, gain: r.gain * w0, full: r.fill >= 0.999, tier: x.tier, slPct: slD / entry * 100, adds: 0 });
+      busyUntil = r.k;
+      continue;
+    }
     if (exit == null) { if (!v.maxBars || k > d.k5.length - 1) break; exit = d.k5[maxK].c; k = maxK; } // 데이터 끝 = 버림, 시간 제한 = 종가 청산
-    const movePct = units.reduce((a2, u) => a2 + dir * (exit / u - 1) * 100 - FEE, 0);
-    trades.push({ sym, side, conf: m.conf, at: x.T, bars: k - x.i, movePct, roe: movePct * LEV, slPct: slD / entry * 100, adds: units.length - 1 });
+    const w0 = v.storm && x.tier === 'storm' ? 1 - v.storm / 100 : 1; // 폭풍 비중 줄임: 이 거래 크기 비율
+    const movePct = units.reduce((a2, u) => a2 + dir * (exit / u - 1) * 100 - FEE, 0) * w0;
+    trades.push({ sym, side, conf: m.conf, at: x.T, bars: k - x.i, movePct, roe: movePct * LEV, w: w0, tier: x.tier, slPct: slD / entry * 100, adds: units.length - 1 });
     busyUntil = k;
   }
   return trades;
+}
+
+// 거미줄 진입 흉내: 1차 크기를 n칸으로 나눠 첫 칸만 바로, 나머지는 손절 쪽으로 (손절 거리×span)를 n-1칸으로 나눈 가격에 닿을 때마다 한 칸씩.
+//   5분 지난 뒤(다음 5분봉부터) 봉 종가가 평단보다 유리하면 남은 칸을 다 채움. 익절·손절 가격은 첫 진입 때 그대로.
+//   같은 봉에 손절이 닿으면 손절 위 칸을 다 채운 뒤 손절(가장 나쁘게), 익절이 닿으면 그 봉엔 새로 안 채움(가장 나쁘게)
+function webSim(d, x, side, entry, sl, tp, slD, o) {
+  const n = o.n || 10;
+  const gap = (slD * (o.span ?? 0.5)) / (n - 1);
+  const dir = side === 'long' ? 1 : -1;
+  const fills = [entry];
+  const lvl = (j) => entry - dir * gap * j; // j번째 칸 가격(j = 1..n-1)
+  const avg = () => fills.reduce((a, b) => a + b, 0) / fills.length;
+  let exit = null; let k = x.i + 1;
+  for (; k < d.k5.length; k++) {
+    const b = d.k5[k];
+    const worst = side === 'long' ? b.l : b.h;
+    const hitSl = side === 'long' ? b.l <= sl : b.h >= sl;
+    const hitTp = side === 'long' ? b.h >= tp : b.l <= tp;
+    if (!hitTp || hitSl) while (fills.length < n && (side === 'long' ? worst <= lvl(fills.length) : worst >= lvl(fills.length))) fills.push(lvl(fills.length));
+    if (hitSl) { exit = sl; break; }
+    if (hitTp) { exit = tp; break; }
+    if (o.fill5 !== false && fills.length < n && (side === 'long' ? b.c < avg() : b.c > avg())) while (fills.length < n) fills.push(b.c);
+  }
+  if (exit == null) return null;
+  const movePct = fills.reduce((a, f) => a + (dir * (exit / f - 1) * 100 - FEE) / n, 0);
+  const gain = fills.reduce((a, f) => a + dir * (entry / f - 1) * 100 / n, 0); // 첫 가격 대비 평단 이득(%, 1차 전체 크기 기준)
+  return { k, movePct, fill: fills.length / n, gain };
 }
 
 function stats(ts) {
@@ -145,7 +181,14 @@ function stats(ts) {
   // 복리: 매번 잔고의 20%를 증거금으로(앱 firstPct 20) — 잔고 변화 %
   let eq = 1;
   for (const t of [...ts].sort((a, b) => a.at - b.at)) eq *= 1 + 0.2 * Math.max(-1, t.roe / 100);
-  return { n, win: (w.length / n * 100).toFixed(1), avgRoe: (ts.reduce((a, t) => a + t.roe, 0) / n).toFixed(1), pf: gl ? (gw / gl).toFixed(2) : '∞', eq: ((eq - 1) * 100).toFixed(1), hrs: (ts.reduce((a, t) => a + t.bars, 0) / n / 12).toFixed(1) };
+  // 가장 크게 빠진 폭(MDD, 같은 20% 복리 잔고 기준) · 폭풍 때 거래의 손실 합(ROE)
+  let e2 = 1; let peak = 1; let mdd = 0;
+  for (const t of [...ts].sort((a, b) => a.at - b.at)) { e2 *= 1 + 0.2 * Math.max(-1, t.roe / 100); peak = Math.max(peak, e2); mdd = Math.max(mdd, 1 - e2 / peak); }
+  const stormLoss = -ts.filter((t) => t.tier === 'storm' && t.roe < 0).reduce((a, t) => a + t.roe, 0);
+  const webT = ts.filter((t) => t.gain !== undefined);
+  return { mdd: (mdd * 100).toFixed(1), stormLoss: stormLoss.toFixed(0), stormN: ts.filter((t) => t.tier === 'storm').length,
+    ...(webT.length ? { fill: (webT.reduce((a, t) => a + t.w, 0) / webT.length * 100).toFixed(0), full: (webT.filter((t) => t.full).length / webT.length * 100).toFixed(0), gain: (webT.reduce((a, t) => a + t.gain, 0) / webT.length).toFixed(3) } : {}),
+    n, win: (w.length / n * 100).toFixed(1), avgRoe: (ts.reduce((a, t) => a + t.roe, 0) / n).toFixed(1), pf: gl ? (gw / gl).toFixed(2) : '∞', eq: ((eq - 1) * 100).toFixed(1), hrs: (ts.reduce((a, t) => a + t.bars, 0) / n / 12).toFixed(1) };
 }
 
 export const VARIANTS = {
@@ -198,6 +241,16 @@ export const VARIANTS = {
   '눌림40rr1.5': { rr: 1.5, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
   '눌림40rr3': { rr: 3, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
   'a3+1h손절': { sl60: 1.5, filter: (x) => x.agree >= 3 },
+  // ── 프로 기능(3.3.0) 비교: 지금 회의(base)에 하나씩 ──
+  '폭풍30%줄임': { storm: 30 },
+  '폭풍50%줄임': { storm: 50 },
+  '거미줄10칸': { web: { n: 10, span: 0.5 } },
+  '거미줄10칸(5분채움X)': { web: { n: 10, span: 0.5, fill5: false } },
+  '거미줄5칸': { web: { n: 5, span: 0.5 } },
+  '거미줄10칸span1': { web: { n: 10, span: 1 } },
+  '거미줄10칸span0.3': { web: { n: 10, span: 0.3 } },
+  '거미줄+폭풍30': { storm: 30, web: { n: 10, span: 0.5 } },
+  '추가매수+속도조절': { adds: true, addSpeed: true },
   '추세눌림+1h손절': { sl60: 1.5, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
   '회의추세+1h손절': { sl60: 1.5, filter: (x, s) => x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') },
 };
@@ -217,6 +270,7 @@ for (const [name, v] of Object.entries(V)) {
   const P = [Date.UTC(2026, 7, 15), Date.UTC(2026, 9, 4)];
   const per = [all.filter((t) => t.at < P[0]), all.filter((t) => t.at >= P[0] && t.at < P[1]), all.filter((t) => t.at >= P[1])].map((a) => { const x = stats(a); return `${x.n}/${x.win ?? '-'}%/PF${x.pf ?? '-'}`; });
   const LP = stats(all.filter((t) => t.side === 'long')).pf;
+  console.log('   ', name, `MDD ${s.mdd}% · 폭풍 거래 ${s.stormN}번 손실합 ROE ${s.stormLoss}%${s.fill ? ` · 평균 채움 ${s.fill}% · 다 채움 ${s.full}% · 평단 이득 ${s.gain}%` : ''}`);
   console.log(name.padEnd(14), String(s.n).padStart(4), String(s.win).padStart(6), String(s.avgRoe).padStart(8), String(s.pf).padStart(5), String(s.eq).padStart(10), String(s.hrs).padStart(8), `| L ${L.n}/${L.win ?? '-'}/PF${LP ?? '-'}`, `S ${S2.n}/${S2.win ?? '-'}`, `| 옆 ${per[0]} 오름 ${per[1]} 폭락 ${per[2]}`);
 }
 

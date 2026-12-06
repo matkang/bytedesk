@@ -10,7 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const byId = Object.fromEntries(STAFF.map((s) => [s.id, s]));
 const TAGC = { LONG: 'long', SHORT: 'short', NEUTRAL: 'neu', HOLD: 'neu', RISKY: 'risky', SAFE: 'safe', APPROVE: 'ok', BULL: 'long', BEAR: 'short', OK: 'safe', WARN: 'risky' };
 
-export function createOfficeView(root, { getSym, setSym, meetingData, history, onVerdict }) {
+export function createOfficeView(root, { getSym, setSym, meetingData, history, onVerdict, newsFor = null }) {
   root.innerHTML = `
     <div class="ofc-top">
       <div class="coin-row px-coins"></div>
@@ -119,6 +119,73 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
       </div>`;
     el.querySelector('.vb-say').textContent = m ? `${m.summary}` : `${short(getSym())} 회의 전이에요. 회의 시작을 누르면 13명이 차례로 판단해요.`;
     portrait(el.querySelector('canvas'), 'chief');
+    if (m) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pbtn ghost vb-ev'; b.id = 'ev-btn';
+      b.textContent = '📊 분석 근거 보기 — 차트·뉴스·토론';
+      b.onclick = () => openEvidence(m);
+      el.appendChild(b);
+    }
+  }
+
+  // ── 분석 근거: 회의가 본 숫자(차트) + 최근 뉴스 + 토론 결론. 판정은 '추세 눌림' 기준만 쓰고 나머지는 참고용
+  const evm = document.createElement('div');
+  evm.className = 'evmodal'; // 가이드 창(.gmodal)과 이름을 따로 — 먼저 붙어서 가이드 창 찾기를 헷갈리게 하지 않게
+  evm.hidden = true;
+  root.appendChild(evm);
+  evm.addEventListener('click', (e) => { if (e.target === evm || e.target.closest('[data-evx]')) evm.hidden = true; });
+  const fp = (v) => (Number.isFinite(v) ? fmtPrice(v) : '-');
+  const sg = (v, d = 2) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(d)}%` : '-');
+  const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
+  const TR = { up: '오름', down: '내림' };
+  function evRows(ev) {
+    const rows = [];
+    const row = (a, b, key = false) => rows.push(`<div class="ev-row${key ? ' key' : ''}"><p>${a}</p><p class="ev-to">→ ${b}</p></div>`);
+    row(`1시간·15분 추세 ${TR[ev.h1] || '애매'} · ${TR[ev.m15] || '애매'}`, ev.h1 && ev.h1 === ev.m15 ? `같은 방향(${TR[ev.h1]}) — 판정 기준 ①` : '엇갈림 — 이러면 관망', true);
+    row(`5m RSI14 ${ev.rsi5.v.toFixed(1)} · ${esc(ev.rsi5.label)}`, `${esc(ev.rsi5.note)} — 판정 기준 ②`, true);
+    row(`1H 박스 ${fp(ev.box1h.lo)} ~ ${fp(ev.box1h.hi)} (폭 ${ev.box1h.w.toFixed(2)}%)`, esc(ev.box1h.note));
+    row(`볼린저(20,2σ) 상단 ${fp(ev.bb5.up)} · 하단 ${fp(ev.bb5.lo)} · 중심 ${fp(ev.bb5.mid)}`, esc(ev.bb5.note));
+    row(`EMA 20/50/200 ${ev.ema5.order === 'up' ? '정배열' : ev.ema5.order === 'down' ? '역배열' : '섞임'} (${fp(ev.ema5.e20)} / ${fp(ev.ema5.e50)} / ${fp(ev.ema5.e200)})`, esc(ev.ema5.note));
+    row(`15분 모멘텀 ${sg(ev.mom15.pct)}`, esc(ev.mom15.note));
+    row(`거래량 20봉 평균 대비 ${Number.isFinite(ev.vol20.x) ? ev.vol20.x.toFixed(1) : '-'}배`, esc(ev.vol20.note));
+    if (ev.day24) row(`24h 고가 ${fp(ev.day24.hi)} · 저가 ${fp(ev.day24.lo)}`, `당일 범위 ${ev.day24.w.toFixed(1)}% 중 아래에서 ${Math.round(ev.day24.pos)}% 위치`);
+    row(`15분봉 20선 대비 ${sg(ev.dev15)} · 20일선 대비 ${sg(ev.dev20d)}`, ev.dev20d === null ? '20일선은 데이터가 모자라요' : ev.dev20d >= 0 ? '20일선 위 — 큰 흐름 위' : '20일선 아래 — 큰 흐름 아래');
+    return rows.join('');
+  }
+  async function openEvidence(m) {
+    const bull = (m.steps || []).find((x) => x.id === 'bull');
+    const bear = (m.steps || []).find((x) => x.id === 'bear');
+    evm.innerHTML = `<div class="gcard evcard"><div class="ev-h"><h3>분석 근거 · ${esc(short(m.sym))}</h3><button type="button" class="ev-x" data-evx="1" aria-label="닫기">×</button></div>
+      <p class="dim small">${new Date(m.decidedAt || m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 회의 · 판정 ${m.final === 'flat' ? '관망' : esc(m.final.toUpperCase())}${m.conf ? ` · 확신 ${m.conf}%` : ''}</p>
+      <h4 class="ev-sec">■ 차트 근거 <small>바이비트 공개 시세 · 회의 때 계산</small></h4>
+      ${m.ev ? evRows(m.ev) : '<p class="dim">이 회의는 예전 버전이라 근거 숫자가 없어요 — 회의를 한 번 더 하면 나와요.</p>'}
+      <h4 class="ev-sec">■ 뉴스 근거 <small>구글 뉴스 · 참고용(판정엔 안 씀)</small></h4>
+      <div class="ev-news" id="ev-news"><p class="dim">뉴스 불러오는 중…</p></div>
+      <h4 class="ev-sec">■ 토론 결론</h4>
+      <div class="ev-debate"><div><b class="up">🐂 BULL 매수 근거</b><p></p></div><div><b class="down">🐻 BEAR 매도 근거</b><p></p></div></div>
+      <p class="dim small">진입 판단은 ① 1시간·15분 추세가 같은 방향 ② 5분 RSI가 반대로 깊이 눌림(롱 35 아래 · 숏 65 위)만 써요. 나머지 숫자와 뉴스는 참고용이에요.</p></div>`;
+    const dp = evm.querySelectorAll('.ev-debate p');
+    dp[0].textContent = bull ? bull.text : '-';
+    dp[1].textContent = bear ? bear.text : '-';
+    evm.hidden = false;
+    const box = evm.querySelector('#ev-news');
+    let items = null;
+    try { items = newsFor ? await newsFor(m.sym) : null; } catch { items = null; }
+    if (!box.isConnected) return;
+    if (!items) { box.innerHTML = '<p class="dim">뉴스를 못 받았어요 — 잠시 뒤 다시 열어 보세요.</p>'; return; }
+    if (!items.length) { box.innerHTML = '<p class="dim">최근 이틀 동안 뉴스가 없어요.</p>'; return; }
+    box.innerHTML = '';
+    items.slice(0, 8).forEach((n) => {
+      const d = document.createElement('div');
+      d.className = 'ev-nw';
+      d.innerHTML = '<span class="ev-src"></span><div><p class="ev-t"></p><small class="dim"><span></span> · <a target="_blank" rel="noopener noreferrer">원문 ↗</a></small></div>';
+      d.querySelector('.ev-src').textContent = n.src || '뉴스';
+      d.querySelector('.ev-t').textContent = n.title;
+      d.querySelector('small span').textContent = n.at ? ago(n.at) : '';
+      const a = d.querySelector('a');
+      if (/^https:\/\//.test(n.link)) a.href = n.link; else a.remove();
+      box.appendChild(d);
+    });
   }
 
   // 가이드(팀 소개)

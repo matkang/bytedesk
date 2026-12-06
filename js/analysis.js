@@ -155,7 +155,63 @@ function guardCheck(plan, lev) {
   return { ok, text: `${notes.join('. ')}.`, slPct };
 }
 
-// d: { b5, b15, b60, oi, ratio, fng, ticker }
+// ── 분석 근거(3.3.0): 판정에는 안 쓰고 '왜 이렇게 봤는지' 보여주는 숫자들 — 1시간 박스·RSI·볼린저·EMA 20/50/200·
+//    15분 모멘텀·거래량(20봉 평균 대비)·24시간 고저·15분봉 20선·20일선 대비. 진입 판단은 위 '추세 눌림' 그대로
+const sma1 = (a, n) => (a.length >= n ? a.slice(-n).reduce((x, y) => x + y, 0) / n : NaN);
+// 20일선: 일봉(bD)이 있으면 그것으로, 없으면 1시간봉을 24개씩 묶어 하루 종가로(서버는 1시간봉 1000개를 받음)
+function dayCloses(bD, b60) {
+  if (bD && bD.length >= 20) return bD.map((b) => b.c);
+  if (!b60 || b60.length < 24 * 20) return [];
+  const out = [];
+  for (let i = b60.length - 1; i >= 0; i -= 24) out.unshift(b60[i].c);
+  return out;
+}
+export function evidence(d) {
+  const { b5, b15, b60 } = d;
+  const tk = d.ticker || {};
+  const c5 = b5.map((b) => b.c);
+  const i = c5.length - 1;
+  const px = tk.last || c5[i];
+  const out = {};
+  // 1시간 박스: 최근 닫힌 1시간봉 20개 최고·최저
+  const box = b60.slice(-20);
+  const hi = Math.max(...box.map((b) => b.h));
+  const lo = Math.min(...box.map((b) => b.l));
+  out.box1h = { hi, lo, w: ((hi / lo) - 1) * 100, where: px > hi ? 'above' : px < lo ? 'below' : 'in',
+    note: px > hi ? '박스 위로 돌파' : px < lo ? '박스 아래로 이탈' : '박스 안 — 돌파 대기 구간' };
+  // 5분봉 RSI14
+  const r = rsi(c5, 14)[i];
+  out.rsi5 = { v: r, label: r < 30 ? '과매도' : r < 45 ? '약간 눌림' : r > 70 ? '과매수' : r > 55 ? '과열 전 구간' : '중립',
+    note: r < PULL.rsiLong ? `롱 눌림 기준(${PULL.rsiLong} 아래) 닿음` : r > PULL.rsiShort ? `숏 반등 기준(${PULL.rsiShort} 위) 닿음` : `진입 기준(${PULL.rsiLong}·${PULL.rsiShort})까지 여유` };
+  // 5분봉 볼린저(20, 2σ)
+  const band = bb(c5, 20, 2);
+  out.bb5 = { up: band.up[i], lo: band.lo[i], mid: band.mid[i],
+    note: px > band.up[i] ? '위 밴드 위 — 많이 오름' : px < band.lo[i] ? '아래 밴드 아래 — 많이 내림' : px >= band.mid[i] ? '중심선 위' : '중심선 아래' };
+  // 5분봉 EMA 20/50/200 배열
+  const e20 = last(ema(c5, 20)); const e50 = last(ema(c5, 50)); const e200 = last(ema(c5, Math.min(200, c5.length - 1)));
+  const order = e20 > e50 && e50 > e200 ? 'up' : e20 < e50 && e50 < e200 ? 'down' : 'mixed';
+  out.ema5 = { e20, e50, e200, order, note: order === 'up' ? '정배열 — 추세 위' : order === 'down' ? '역배열 — 추세 아래' : '섞임 — 방향 애매' };
+  // 15분 모멘텀: 마지막 닫힌 15분봉 동안 움직인 %
+  const l15 = last(b15);
+  const mom = ((l15.c / l15.o) - 1) * 100;
+  out.mom15 = { pct: mom, note: mom > 0.05 ? '상방 압력' : mom < -0.05 ? '하방 압력' : '힘 약함(보합)' };
+  // 거래량: 마지막 5분봉 ÷ 그 전 20봉 평균
+  const vAvg = b5.slice(-21, -1).reduce((a, b) => a + b.v, 0) / 20;
+  const vx = vAvg ? last(b5).v / vAvg : NaN;
+  out.vol20 = { x: vx, note: vx >= 1.5 ? '거래량 늘어남' : vx <= 0.7 ? '거래량 적음' : '거래량 평이' };
+  // 24시간 고가·저가
+  if (tk.high24 && tk.low24) out.day24 = { hi: tk.high24, lo: tk.low24, pos: ((px - tk.low24) / ((tk.high24 - tk.low24) || 1)) * 100, w: ((tk.high24 / tk.low24) - 1) * 100 };
+  // 15분봉 20선 · 20일선 대비
+  const m15 = sma1(b15.map((b) => b.c), 20);
+  out.dev15 = Number.isFinite(m15) ? ((px / m15) - 1) * 100 : null;
+  const dc = dayCloses(d.bD, b60);
+  const m20d = sma1(dc, 20);
+  out.dev20d = Number.isFinite(m20d) ? ((px / m20d) - 1) * 100 : null;
+  out.ma20d = Number.isFinite(m20d) ? m20d : null;
+  return out;
+}
+
+// d: { b5, b15, b60, bD?, oi, ratio, fng, ticker }
 export function meeting(sym, d, cfg) {
   const { b5, b15, b60 } = d;
   if (!b5 || b5.length < 60 || !b15 || b15.length < 60 || !b60 || b60.length < 60) return null;
@@ -167,8 +223,11 @@ export function meeting(sym, d, cfg) {
   const sent = sentiment(d.ratio, d.fng);
   const wx = weather(b5);
   const rule = analyze(b5, cfg);
+  let ev = null;
+  try { ev = evidence(d); } catch { ev = null; } // 근거 계산이 실패해도 판정은 그대로
+  const evTxt = ev ? ` · 1시간 박스 ${ev.box1h.where === 'in' ? '안' : ev.box1h.where === 'above' ? '위로 돌파' : '아래로 이탈'}(폭 ${ev.box1h.w.toFixed(2)}%) · 5분 EMA20/50/200 ${ev.ema5.order === 'up' ? '정배열' : ev.ema5.order === 'down' ? '역배열' : '섞임'} · 거래량 20봉 평균의 ${Number.isFinite(ev.vol20.x) ? ev.vol20.x.toFixed(1) : '-'}배` : '';
   const steps = [];
-  steps.push({ id: 'tech', section: '분석실 보고', tag: tagOf(tech.score), text: tech.text });
+  steps.push({ id: 'tech', section: '분석실 보고', tag: tagOf(tech.score), text: tech.text + evTxt });
   steps.push({ id: 'fund', tag: tagOf(fund.score), text: fund.text });
   steps.push({ id: 'issue', tag: tagOf(iss.score), text: iss.text });
   steps.push({ id: 'mood', tag: tagOf(sent.score), text: sent.text });
@@ -226,8 +285,9 @@ export function meeting(sym, d, cfg) {
     text: final === 'flat' ? (side1 === 'flat' ? '관망이다냥. 다음 봉을 기다려.' : '위원회를 못 넘었다냥. 관망.') : `수석 판정 ${KO[final]}을 승인한다냥. 위원회 검토를 거친 판정이야.` });
 
   const pf = final === 'flat' ? null : { entry: plan.price, sl: plan.sl, tp: plan.tp };
+  if (ev) { ev.h1 = h1; ev.m15 = m15; }
   return {
-    sym, at: last(b5).t, price: tk.last || last(b5).c, decidedAt: Date.now(), steps, final, conf: final === 'flat' ? 0 : conf, plan: pf, weather: wx.tier,
+    sym, at: last(b5).t, ev, price: tk.last || last(b5).c, decidedAt: Date.now(), steps, final, conf: final === 'flat' ? 0 : conf, plan: pf, weather: wx.tier,
     summary: final === 'flat' ? '관망 — 지금은 기다립니다.' : `${final.toUpperCase()} — 지금은 ${final === 'long' ? '오르는' : '내리는'} 쪽으로 봅니다.`,
     planText: pf ? `진입 ${fmt(pf.entry)} · 손절 ${fmt(pf.sl)} · 목표 ${fmt(pf.tp)}` : '',
   };

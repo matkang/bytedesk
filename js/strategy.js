@@ -48,10 +48,15 @@ export const DEFAULTS = Object.freeze({
     ],
   },
   pro: {
-    on: false,
+    on: false,         // 날씨별 배율(맑음·흐림·폭풍마다 다른 배율)
     levByWeather: { clear: 30, cloudy: 20, storm: 10 },
-    v: 2,
+    v: 3,
+    stormOn: false,    // 폭풍 비중 줄임: 폭풍이면 1차 진입 비중을 stormFirstCut%만큼 줄임(규칙·회의 진입 모두)
     stormFirstCut: 30, // 폭풍이면 1차 진입 비중을 이만큼(%) 줄임
+    addSpeed: false,   // 추가 진입 속도 조절: BTC 흐름이 포지션과 같은 방향이면 추가 매수 간격을 절반으로
+    web: false,        // 거미줄 진입: 1차 진입을 webN칸으로 나눠 첫 칸만 바로, 나머지는 밀릴수록 더 좋은 가격에
+    webN: 10,
+    multi: true,       // 멀티 포지션: 여러 코인에 동시에 진입(끄면 한 번에 한 코인만)
   },
 });
 
@@ -67,6 +72,10 @@ export function merge(saved) {
       const pr = { ...d.pro, ...(saved.pro || {}), levByWeather: { ...d.pro.levByWeather, ...((saved.pro || {}).levByWeather || {}) } };
       // 맑음 기본 배율 25 → 30(한 번만: 예전 기본값 그대로 쓰던 경우만)
       if (!(saved.pro && saved.pro.v)) { if (pr.levByWeather.clear === 25) pr.levByWeather.clear = 30; pr.v = 2; }
+      // 3.3.0: 폭풍 비중 줄임이 따로 켜고 끄는 기능이 됨 — 예전엔 프로 모드를 켜면 같이 켜졌으니 그대로 이어감
+      if (!saved.pro || saved.pro.stormOn === undefined) pr.stormOn = !!(saved.pro && saved.pro.on);
+      pr.v = 3;
+      pr.webN = Math.min(20, Math.max(2, Math.round(Number(pr.webN) || 10)));
       return pr;
     })(),
   };
@@ -195,6 +204,30 @@ export const WEATHER = {
   cloudy: { icon: '⛅', name: '흐림', desc: '변동성 보통' },
   storm: { icon: '⛈️', name: '폭풍', desc: '변동성 큼' },
 };
+
+// 폭풍 비중 줄임: 이번 1차 진입 비중(%) — 폭풍이고 켜져 있으면 줄임
+export function firstPctFor(pct, tier, pro) {
+  return pro && pro.stormOn && tier === 'storm' ? pct * (1 - (Number(pro.stormFirstCut) || 0) / 100) : pct;
+}
+
+// 거미줄 진입 계획: 1차 수량을 n칸으로 나눔(한 칸도 최소 주문 수량 이상이어야 — 모자라면 칸 수를 줄이고, 2칸 못 되면 null)
+//   gap = 칸 사이 가격 간격 = (손절까지 거리 × 0.5) ÷ (칸 수 − 1). 손절이 없으면 5분봉 ATR × 1.5를 손절 거리로 봄
+export function webPlan({ qty, price, n, inst, slDist }) {
+  const step = Number(inst.step);
+  const minQty = Math.max(inst.minQty, Math.ceil((inst.minNotional / price) / step - 1e-9) * step);
+  let k = Math.min(Math.max(2, Math.round(n)), Math.floor(qty / minQty + 1e-9));
+  if (k < 2 || !(slDist > 0)) return null;
+  const slice = Math.floor(qty / k / step + 1e-9) * step;
+  if (slice < minQty) return null;
+  return { n: k, slice, gap: (slDist * 0.5) / (k - 1) };
+}
+// 거미줄: 지금 가격이면 모두 몇 칸이 채워져 있어야 하는지(첫 칸 포함, 밀린 만큼 · 5분 뒤엔 평단에 유리하면 전부)
+export function webWant(w, side, px, avg, now = Date.now()) {
+  const dir = side === 'long' ? 1 : -1;
+  const reached = Math.min(w.n, 1 + Math.floor(Math.max(0, dir * (w.first - px)) / w.gap + 1e-9));
+  if (now - w.at >= 5 * 60e3 && avg && (side === 'long' ? px < avg : px > avg)) return w.n;
+  return reached;
+}
 
 // 진입 크기
 export function entryPlan({ available, price, lev, pct, inst }) {

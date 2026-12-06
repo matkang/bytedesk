@@ -1,0 +1,190 @@
+# 프로 모드(3.3.0) 점검 — 프로 화면 켬/끔·변동성 레이더 · 거미줄 진입 · 폭풍 비중 줄임 · 멀티 포지션 끔 · 분석 근거 창(뉴스)
+import json
+from playwright.sync_api import sync_playwright
+from mock import Mock, serve
+
+PORT = 8151
+URL = f'http://127.0.0.1:{PORT}/'
+srv = serve(PORT)
+results = []
+def check(name, ok, detail=''):
+    results.append((name, bool(ok), detail))
+    print(('PASS ' if ok else 'FAIL ') + name + (f'  — {detail}' if detail else ''), flush=True)
+
+IDB = "k => new Promise(r=>{const q=indexedDB.open('bytedesk');q.onsuccess=()=>{const g=q.result.transaction('kv').objectStore('kv').get(k);g.onsuccess=()=>r(g.result===undefined?null:g.result)}})"
+PUT = "([k,v]) => new Promise(r=>{const q=indexedDB.open('bytedesk',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>{const tx=q.result.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=()=>r(true)}})"
+def idb(pg, k): return pg.evaluate(IDB, k)
+def put(pg, k, v): pg.evaluate(PUT, [k, v])
+def logs(pg): return [l['text'] for l in (idb(pg, 'logs') or [])]
+def ppos(pg, sym='BTCUSDT'): return (idb(pg, 'paper') or {'pos': {}})['pos'].get(sym)
+def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
+def txt(pg, sel): return pg.inner_text(sel) if pg.query_selector(sel) else ''
+H = {'access-control-allow-origin': '*', 'content-type': 'application/json'}
+NEWS = {'ok': True, 'items': [
+    {'title': '비트코인, 9만 달러 다시 넘봐', 'src': '코인데스크', 'link': 'https://example.com/a', 'at': 0},
+    {'title': '<b>나쁜</b> 링크 뉴스', 'src': '어딘가', 'link': 'javascript:alert(1)', 'at': 0},
+]}
+
+def bearish(m):
+    __import__('mock').use_pullback(m)  # 회의 '추세 눌림' 숏이 나오는 봉
+    orig = m.handle
+    def h(route):
+        u = route.request.url
+        if '/v5/market/account-ratio' in u: return route.fulfill(status=200, headers=H, body=json.dumps(m.ok({'list': [{'buyRatio': '0.72', 'sellRatio': '0.28', 'timestamp': '1'}]})))
+        if '/v5/market/open-interest' in u: return route.fulfill(status=200, headers=H, body=json.dumps(m.ok({'list': [{'openInterest': str(60000 - i * 300), 'timestamp': str(i)} for i in range(25)]})))
+        return orig(route)
+    m.handle = h
+
+def setup(b, settings=None, bear=False):
+    m = Mock()
+    if bear: bearish(m)
+    ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+    ctx.add_init_script("localStorage.setItem('guideSeen','1');localStorage.setItem('welcomed','true');localStorage.setItem('testNoAlert','1');localStorage.setItem('ibClosed','true');")
+    m.attach(ctx)
+    m.news_hits = 0
+    def news(route):
+        m.news_hits += 1
+        it = [{**x, 'at': int(__import__('time').time() * 1000) - 3600e3} for x in NEWS['items']]
+        route.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'items': it}))
+    ctx.route('**/functions/v1/bd/news**', news)
+    pg = ctx.new_page()
+    errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.clock.install()
+    pg.goto(URL); pg.wait_for_timeout(1500)
+    if settings is not None:
+        a = {**{'source': 'rule', 'follow': 'off', 'symbols': ['BTCUSDT'], 'maxSymbols': 3, 'lev': 20, 'firstPct': 10, 'tpPct': 10, 'maxTrades': 20, 'hours': 12, 'skipWeak': False, 'btcAlign': False, 'autoSl': True, 'slAfterStage': 4, 'slDistPct': 90, 'rsiLow': 30, 'rsiHigh': 70, 'maxMovePct': 1,
+                  'dca': [{'stage': 2, 'lossPct': 25, 'cond': 'rsi', 'forcePct': 40, 'sizePct': 15}, {'stage': 3, 'lossPct': 40, 'cond': 'bb', 'forcePct': 60, 'sizePct': 33}, {'stage': 4, 'lossPct': 60, 'cond': 'bb', 'forcePct': 80, 'sizePct': 50}]},
+             **settings.get('auto', {})}
+        put(pg, 'settings', {'auto': a, 'pro': {**{'on': False, 'levByWeather': {'clear': 25, 'cloudy': 20, 'storm': 10}, 'stormFirstCut': 30, 'v': 3}, **settings.get('pro', {})}})
+        pg.reload(); pg.wait_for_timeout(1500)
+    return m, ctx, pg, errs
+
+def ff(pg, sec):
+    pg.clock.run_for(int(sec * 1000)); pg.wait_for_timeout(400)
+
+def signal_bar(m, sym='BTCUSDT'):
+    sc = 1 if sym == 'BTCUSDT' else 0.05
+    last = m.bars[-1][4] * sc; c = last + 4200 * sc
+    m.price(sym, c); m.bar(sym, last, c, h=c + 10 * sc, l=last - 10 * sc)
+    return c
+
+with sync_playwright() as pw:
+    b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
+
+    # ── 1. 프로 화면: 켬/끔·레이더·순위·날씨 ──
+    m, ctx, pg, errs = setup(b)
+    pg.goto(URL + '#settings'); pg.wait_for_timeout(800)
+    check('R1 설정 메뉴에 프로 모드 칸', pg.query_selector('#settings-body [data-go="pro"]') is not None)
+    pg.click('#settings-body [data-go="pro"]'); pg.wait_for_timeout(800)
+    body = txt(pg, '#pro-body')
+    check('R2 거미줄로 본 이득 — 처음엔 기록 없음', '거미줄로 본 이득' in body and '아직 기록이 없어요' in body, body[:120])
+    check('R3 기본: 멀티만 켜짐(1/4) · 기능 카드 4개', txt(pg, '#pro-n') == '1/4' and len(pg.query_selector_all('.pro-f')) == 4 and pg.query_selector('[data-pro="multi"].on') is not None, txt(pg, '#pro-n'))
+    check('R4 백테스트 숫자를 그대로 보여줌(폭풍 1.13→1.17 · 거미줄 1.13→1.02 · 속도 1.02→0.96)', '1.13 → 1.17' in body and '1.13 → 1.02' in body and '1.02 → 0.96' in body)
+    check('R5 거미줄 설명: 10칸 · 5분 지나면 평단에 유리할 때만', '10칸' in body and '5분이 지나면 지금 값이 평단보다 유리할 때만' in body)
+    check('R6 변동성 레이더: 게이지 5개(BTC 크게) · 바늘 설명', len(pg.query_selector_all('#radar svg.gauge')) == 5 and pg.query_selector('#radar svg.gauge.big') is not None and '바늘은 지금 시세 흔들림이에요' in body)
+    g = pg.query_selector('#radar svg.gauge.big')
+    pct = g.get_attribute('data-pct') if g else ''
+    check('R7 BTC 바늘 값(0~1) · 날씨 버튼 하나만 불 들어옴', pct != '' and 0 <= float(pct) <= 1 and len(pg.query_selector_all('.tier-btns span.on')) == 1, pct)
+    check('R8 흔들림 순위 5줄(날씨 칩·칸 3개)', len(pg.query_selector_all('.rank-row')) == 5 and len(pg.query_selector_all('.rank-row .meter3 i')) == 15)
+    check('R9 날씨 보는 법(맑음·흐림·폭풍)', '맑음' in txt(pg, '.wx-legend') and '폭풍' in txt(pg, '.wx-legend') and '1차 비중 그대로' in txt(pg, '.wx-legend'))
+    pg.click('[data-pro="stormOn"]'); pg.wait_for_timeout(600)
+    s = idb(pg, 'settings')
+    check('R10 폭풍 비중 줄임 켜기 → 저장 · 2/4 · 날씨 설명 바뀜', s['pro']['stormOn'] is True and txt(pg, '#pro-n') == '2/4' and '프로 1차 비중 30% 줄임' in txt(pg, '.wx-legend'), json.dumps(s['pro'])[:160])
+    pg.click('[data-cut="50"]'); pg.wait_for_timeout(600)
+    check('R11 줄이는 비율 50%로', idb(pg, 'settings')['pro']['stormFirstCut'] == 50 and '50% 줄임' in txt(pg, '.wx-legend'))
+    pg.click('[data-pro="web"]'); pg.wait_for_timeout(300)
+    sh = txt(pg, '#sheet')
+    pg.click('#sheet [data-r="0"]'); pg.wait_for_timeout(400)
+    check('R12 거미줄 켤 때 "백테스트에선 나빠졌어요" 확인창 · 취소하면 그대로', '나빠졌어요' in sh and idb(pg, 'settings')['pro']['web'] is False, sh[:120])
+    pg.click('[data-pro="web"]'); pg.wait_for_timeout(300); confirm(pg)
+    check('R13 확인하면 거미줄 켜짐', idb(pg, 'settings')['pro']['web'] is True and pg.query_selector('[data-pro="web"].on') is not None)
+    pg.click('[data-pro="multi"]'); pg.wait_for_timeout(500)
+    check('R14 멀티 끄기(확인창 없이)', idb(pg, 'settings')['pro']['multi'] is False and pg.query_selector('#sheet:not([hidden])') is None)
+    # 오토 설정 화면에서 저장해도 프로 화면의 켬/끔은 그대로
+    pg.goto(URL + '#auto'); pg.wait_for_timeout(800)
+    pg.click('#auto-body [data-act="save"]'); pg.wait_for_timeout(800)
+    p = idb(pg, 'settings')['pro']
+    check('R15 오토 설정 저장해도 거미줄·폭풍·멀티 켬/끔 유지', p['web'] is True and p['stormOn'] is True and p['multi'] is False and p['stormFirstCut'] == 50, json.dumps(p)[:200])
+    pg.reload(); pg.wait_for_timeout(1500); pg.goto(URL + '#pro'); pg.wait_for_timeout(800)
+    check('R16 다시 열어도 그대로(폭풍·거미줄 켬, 멀티 끔 → 2/4)', txt(pg, '#pro-n') == '2/4' and pg.query_selector('[data-pro="web"].on') and pg.query_selector('[data-pro="stormOn"].on') and not pg.query_selector('[data-pro="multi"].on'), txt(pg, '#pro-n'))
+    check('R17 오류 없음', not errs, str(errs[:2]))
+    ctx.close()
+
+    # ── 2. 거미줄 진입 + 폭풍 비중 줄임(모의 오토) ──
+    m, ctx, pg, errs = setup(b, {'pro': {'web': True, 'webN': 10, 'stormOn': True, 'stormFirstCut': 30}})
+    pg.click('[data-mode=trade]'); pg.wait_for_timeout(600)
+    pg.click('[data-act=autostart]'); pg.wait_for_timeout(300); confirm(pg)
+    c = signal_bar(m); pg.wait_for_timeout(2500)
+    p1 = ppos(pg); run = idb(pg, 'run'); t = (run.get('trades') or {}).get('BTCUSDT') or {}
+    w = t.get('web') or {}
+    op = [l for l in logs(pg) if '1차 진입' in l]
+    check('W1 신호 → 거미줄 1/10칸만 먼저 진입', p1 and w.get('n') == 10 and w.get('done') == 1 and abs(p1['size'] - w['slice']) < 1e-9 and op and '거미줄 1/10칸 먼저' in op[0], (op[:1], w))
+    an_storm = op and '폭풍이라 30% 줄임' in op[0]
+    margin = float(op[0].split('증거금 ')[1].split(' ')[0]) if op else 0
+    check('W2 폭풍이면 1차 증거금 30% 줄임(잔고 10,000 × 10% × 0.7 ≈ 700)', an_storm and abs(margin - 700) < 25, op[:1])
+    check('W3 오토 카드에 거미줄 1/10칸', '거미줄 1/10칸' in txt(pg, '#autocard'), txt(pg, '#autocard')[:200])
+    # 2.5칸만큼 밀림 → 15초 점검에 3칸까지
+    px = round(w['first'] - w['gap'] * 2.5, 1)
+    m.price('BTCUSDT', px); pg.wait_for_timeout(800); ff(pg, 16); pg.wait_for_timeout(1500)
+    p2 = ppos(pg); w2 = ((idb(pg, 'run').get('trades') or {}).get('BTCUSDT') or {}).get('web') or {}
+    fl = [l for l in logs(pg) if '거미줄 3/10칸 채움' in l]
+    check('W4 밀린 만큼 채움(3/10칸) · 크기 3배', w2.get('done') == 3 and p2 and abs(p2['size'] - 3 * w['slice']) < 1e-6 and fl and '밀린 만큼' in fl[0], (w2.get('done'), p2 and p2['size'], logs(pg)[:2]))
+    check('W5 채운 뒤 익절을 새 평단 기준으로', p2 and p2['tp'] and abs(p2['tp'] - p2['avg'] * 1.005) < 2, p2 and (p2['tp'], p2['avg']))
+    ff(pg, 16); pg.wait_for_timeout(800)
+    check('W6 같은 가격이면 더 안 채움', (((idb(pg, 'run').get('trades') or {}).get('BTCUSDT') or {}).get('web') or {}).get('done') == 3)
+    # 5분 지나고 지금 값이 평단보다 낮음(롱에 유리) → 남은 칸 다 채움
+    px2 = round(p2['avg'] - w['gap'] * 0.3, 1)
+    m.price('BTCUSDT', px2); pg.wait_for_timeout(800); ff(pg, 5 * 60); pg.wait_for_timeout(1500)
+    p3 = ppos(pg); w3 = ((idb(pg, 'run').get('trades') or {}).get('BTCUSDT') or {}).get('web') or {}
+    fl2 = [l for l in logs(pg) if '거미줄 10/10칸 채움' in l]
+    check('W7 5분 지나 평단에 유리 → 10/10칸 다 채움', w3.get('done') == 10 and p3 and abs(p3['size'] - 10 * w['slice']) < 1e-6 and fl2 and '5분 지나 평단에 유리해서' in fl2[0], (w3.get('done'), logs(pg)[:2]))
+    st = idb(pg, 'run').get('webStat') or {}
+    check('W8 거미줄로 본 이득 기록(n 1 · 다 채움 1 · 이득 +)', st.get('n') == 1 and st.get('full') == 1 and st.get('gain', 0) > 0, st)
+    pg.goto(URL + '#pro'); pg.wait_for_timeout(800)
+    check('W9 프로 화면에 이득 금액 · 열린 포지션 1개', txt(pg, '#web-gain').startswith('+$') and '1개' in txt(pg, '[data-feat="multi"]'), txt(pg, '#web-gain'))
+    check('W10 오류 없음', not errs, str(errs[:2]))
+    ctx.close()
+
+    # ── 3. 멀티 포지션 끔: 한 번에 한 코인만 ──
+    m, ctx, pg, errs = setup(b, {'auto': {'symbols': ['BTCUSDT', 'ETHUSDT']}, 'pro': {'multi': False}})
+    pg.click('[data-mode=trade]'); pg.wait_for_timeout(600)
+    pg.click('[data-act=autostart]'); pg.wait_for_timeout(300); confirm(pg)
+    signal_bar(m); pg.wait_for_timeout(2500)
+    check('M1 BTC 먼저 진입', ppos(pg) is not None, str(logs(pg)[:2]))
+    signal_bar(m, 'ETHUSDT'); pg.wait_for_timeout(2500)
+    sk = [l for l in logs(pg) if '멀티 포지션이 꺼져 있어 건너뜀' in l]
+    check('M2 ETH 신호는 건너뜀(기록 남김)', ppos(pg, 'ETHUSDT') is None and sk and 'BTC 포지션 관리 중' in sk[0], str(logs(pg)[:3]))
+    check('M3 오류 없음', not errs, str(errs[:2]))
+    ctx.close()
+    # 멀티 켬(기본)이면 둘 다
+    m, ctx, pg, errs = setup(b, {'auto': {'symbols': ['BTCUSDT', 'ETHUSDT']}})
+    pg.click('[data-mode=trade]'); pg.wait_for_timeout(600)
+    pg.click('[data-act=autostart]'); pg.wait_for_timeout(300); confirm(pg)
+    signal_bar(m); pg.wait_for_timeout(2500); signal_bar(m, 'ETHUSDT'); pg.wait_for_timeout(2500)
+    check('M4 멀티 켬이면 BTC·ETH 둘 다 진입', ppos(pg) is not None and ppos(pg, 'ETHUSDT') is not None, str(logs(pg)[:3]))
+    ctx.close()
+
+    # ── 4. 회의 분석 근거 창(차트·뉴스·토론) ──
+    m, ctx, pg, errs = setup(b, None, bear=True)
+    pg.click('[data-mode=office]'); pg.wait_for_timeout(500)
+    pg.click('#meet-btn'); pg.wait_for_timeout(27000)
+    btn = pg.query_selector('#ev-btn')
+    check('E1 판정 뒤 "분석 근거 보기" 버튼', btn is not None and '분석 근거' in btn.inner_text())
+    if btn:
+        btn.click(); pg.wait_for_timeout(1500)
+        ev = txt(pg, '.evmodal')
+        for k, name in [('1H 박스', 'E2 1H 박스'), ('볼린저(20,2σ) 상단', 'E3 볼린저 상단·하단·중심'), ('EMA 20/50/200', 'E4 EMA 20/50/200'), ('15분 모멘텀', 'E5 15분 모멘텀'), ('거래량 20봉 평균 대비', 'E6 거래량 20봉 평균 대비'), ('20일선 대비', 'E7 15분봉 20선·20일선'), ('판정 기준 ①', 'E8 판정 기준(추세·RSI) 표시')]:
+            check(name, k in ev, ev[:300])
+        check('E9 뉴스 근거(서버에서 받아 출처·제목·원문 링크)', '코인데스크' in ev and '9만 달러' in ev and m.news_hits >= 1, ev[ev.find('뉴스 근거'):][:200])
+        links = pg.eval_on_selector_all('.evmodal .ev-nw a', 'els => els.map(e => e.getAttribute("href"))')
+        check('E10 https 링크만(javascript: 링크는 빼고) · 제목의 태그는 글자로', links == ['https://example.com/a'] and '<b>나쁜</b>' in ev, str(links))
+        check('E11 토론 결론(BULL·BEAR)', 'BULL 매수 근거' in ev and 'BEAR 매도 근거' in ev)
+        pg.click('.evmodal [data-evx]'); pg.wait_for_timeout(400)
+        check('E12 × 누르면 닫힘', pg.query_selector('.evmodal:not([hidden])') is None)
+    check('E13 오류 없음', not errs, str(errs[:2]))
+    ctx.close()
+    b.close()
+
+ok = sum(1 for r in results if r[1])
+print(f'\n총 {len(results)}개 중 통과 {ok}개')

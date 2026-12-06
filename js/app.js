@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.2.1';
+const VERSION = '3.3.0';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -476,7 +476,7 @@ function tradeStats(list, base, agg = null) {
 }
 
 // ── 라우팅 ────────────────────────────────────────────────────
-const SCREENS = ['settings', 'keys', 'auto', 'history', 'install', 'paper', 'sync', 'backtest', 'cloud', 'guide'];
+const SCREENS = ['settings', 'keys', 'auto', 'history', 'install', 'paper', 'sync', 'backtest', 'cloud', 'guide', 'pro'];
 function route() {
   const h = location.hash.replace('#', '') || ui.mode;
   const screen = SCREENS.includes(h) ? h : null;
@@ -645,13 +645,23 @@ async function fearGreed() {
   }, 30 * 60e3);
 }
 async function meetingData(sym) {
-  const [b15, b60, oi, ratio, fng] = await Promise.all([
+  const [b15, b60, oi, ratio, fng, bD] = await Promise.all([
     tfBars(sym, '15'), tfBars(sym, '60'),
     cached(`oi:${sym}`, () => S.market.openInterest(sym)),
     cached(`ls:${sym}`, () => S.market.accountRatio(sym)),
     fearGreed(),
+    cached(`d:${sym}`, () => S.market.klines(sym, 'D', 40).then((b) => b.slice(0, -1)), 30 * 60e3), // 20일선(분석 근거용, 30분 보관)
   ]);
-  return { b5: S.bars[sym], b15, b60, oi, ratio, fng, ticker: S.tickers[sym] || {} };
+  return { b5: S.bars[sym], b15, b60, bD, oi, ratio, fng, ticker: S.tickers[sym] || {} };
+}
+// 회의 '분석 근거'의 뉴스(서버가 구글 뉴스에서 받아 10분 보관) — 판정에는 안 씀
+async function newsFor(sym) {
+  return cached(`news:${sym}`, async () => {
+    const r = await fetch(`${cloud.BASE}/functions/v1/bd/news?sym=${encodeURIComponent(sym)}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '뉴스를 못 받았어요');
+    return j.items || [];
+  }, 5 * 60e3);
 }
 async function meetingFor(sym) {
   const m = await meeting(sym, await meetingData(sym), S.settings.auto);
@@ -721,6 +731,7 @@ function renderOffice() {
       setSym: (x) => { ui.sym = x; store.lsSet('sym', x); },
       meetingData,
       onVerdict: followVerdict,
+      newsFor,
       history: async () => ({ ...(await tradeHistory(500)), stats: tradeStats }),
     });
   }
@@ -1071,7 +1082,7 @@ function renderAuto() {
       <button type="button" class="btn ghost" data-act="brakeoff" id="brake-off">손실 브레이크 풀기</button>` : ''}
       <p class="dim">${autoSummary(a)}</p>
       ${a.btcAlign !== false && engine.marketNow() !== undefined ? `<p class="dim small">BTC 흐름(15분봉): ${engine.marketNow() === 'up' ? '오름 → 롱만 들어가요' : engine.marketNow() === 'down' ? '내림 → 숏만 들어가요' : '애매함 → 양쪽 다 봐요'}</p>` : ''}
-      ${trades.length ? `<p>${trades.map(([s, t]) => `${short(s)} ${t.side === 'long' ? '롱' : '숏'} ${t.stage}차`).join(' · ')}</p>` : '<p class="dim">신호 기다리는 중</p>'}
+      ${trades.length ? `<p>${trades.map(([s, t]) => `${short(s)} ${t.side === 'long' ? '롱' : '숏'} ${t.stage}차${t.web && t.web.n > 1 ? ` · 거미줄 ${t.web.done}/${t.web.n}칸` : ''}`).join(' · ')}</p>` : '<p class="dim">신호 기다리는 중</p>'}
       ${!sync.isLeader() ? `<p class="warn">⇄ 지금 ${esc(sync.info.other || '다른 기기')}에서 오토 모드가 돌고 있어요. 이 기기는 보기만 해요. 여기서 주문하거나 멈추면 이 기기가 넘겨받아요.</p>` : ''}
       ${serverRuns() ? `<p class="dim">☁ 24시간 서버가 1분마다 판단해요 — 폰·패드를 꺼도 계속돼요 · ${beatText()}</p>` : `<p class="warn">이 화면을 켜 두세요. 화면이 꺼지거나 다른 앱으로 가면 새 진입·추가 진입을 하지 않아요(바이비트에 걸린 익절·손절은 그대로 작동).</p>`}
       <button type="button" class="btn danger" data-act="autostop">오토 모드 멈추기</button>`;
@@ -1219,6 +1230,37 @@ async function onTradeClick(e) {
 }
 
 // ── 설정 화면들 ───────────────────────────────────────────────
+// ── 프로 화면 그림(도트 아이콘·반원 게이지) ──
+const PIX = {
+  storm: ['....ggggg....', '..ggggggggg..', '.ggggggggggg.', 'ggggggggggggg', 'ggggggggggggg', '.ggggggggggg.', '......yy.....', '.....yy......', '....yyyyy....', '......yy.....', '.....yy......'],
+  speed: ['o.....o......', 'oo....oo.....', '.oo....oo....', '..oo....oo...', '...oo....oo..', '....oo....oo.', '...oo....oo..', '..oo....oo...', '.oo....oo....', 'oo....oo.....', 'o.....o......'],
+  web: ['w.....w.....w', '.w....w....w.', '..wwwwwwwww..', '..w.w.w.w.w..', '..w..www..w..', 'wwwwwwowwwwww', '..w..www..w..', '..w.w.w.w.w..', '..wwwwwwwww..', '.w....w....w.', 'w.....w.....w'],
+  multi: ['.............', '..yyy........', '.yyyyy..ccc..', '.yyyyy.ccccc.', '..yyy..ccccc.', '........ccc..', '...ppp.......', '..ppppp......', '..ppppp......', '...ppp.......', '.............'],
+};
+const PIX_PAL = { g: '#8a8fb0', y: '#f5c842', o: '#f5a623', w: '#c9cbe6', c: '#5fd0e3', p: '#c08bff' };
+function pixIcon(rows) {
+  let r = '';
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (PIX_PAL[ch]) r += `<rect x="${x}" y="${y}" width="1" height="1" fill="${PIX_PAL[ch]}"/>`; }));
+  return `<svg class="pro-ico" viewBox="-1 -1 ${rows[0].length + 2} ${rows.length + 2}" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
+}
+// 반원 게이지: 왼쪽 0(잔잔) → 오른쪽 1(출렁). 초록 0~0.5 · 노랑 0.5~0.8 · 빨강 0.8~1
+function gaugeSvg(pct, big = false) {
+  const cx = 100; const cy = 104; const r = 80; const sw = big ? 20 : 24;
+  const pt = (f, rr = r) => { const t = Math.PI * (1 - f); return [(cx + rr * Math.cos(t)).toFixed(1), (cy - rr * Math.sin(t)).toFixed(1)]; };
+  const arc = (f0, f1, col) => { const [x0, y0] = pt(f0); const [x1, y1] = pt(f1); return `<path d="M${x0} ${y0} A${r} ${r} 0 0 1 ${x1} ${y1}" stroke="${col}" stroke-width="${sw}" fill="none" stroke-dasharray="7 2.5"/>`; };
+  let ticks = '';
+  for (let i = 0; i <= 10; i += 1) { const [x0, y0] = pt(i / 10, r - sw / 2 - 3); const [x1, y1] = pt(i / 10, r - sw / 2 - (i % 5 ? 8 : 13)); ticks += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#5a5a80" stroke-width="2"/>`; }
+  let needle = '';
+  if (pct != null && Number.isFinite(pct)) {
+    const f = Math.min(1, Math.max(0, pct));
+    const [nx, ny] = pt(f, r - sw / 2 - 6);
+    needle = `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#f2f2fa" stroke-width="${big ? 5 : 6}" stroke-linecap="square"/><text x="${cx}" y="${cy - 26}" text-anchor="middle" font-size="${big ? 22 : 26}" font-weight="700" fill="#f2f2fa">${Math.round(f * 100)}%</text>`;
+  }
+  return `<svg class="gauge${big ? ' big' : ''}" viewBox="0 0 200 118" role="img" aria-label="${pct == null ? '변동성 모름' : `변동성 ${Math.round(pct * 100)}%`}" data-pct="${pct == null ? '' : pct.toFixed(3)}">
+    ${arc(0, 1, '#22223a')}${arc(0, 0.5, '#3fb85a')}${arc(0.5, 0.8, '#e0a33a')}${arc(0.8, 1, '#e25555')}${ticks}${needle}
+    <rect x="${cx - 7}" y="${cy - 7}" width="14" height="14" fill="#f5c842" stroke="#0b0b18" stroke-width="2"/></svg>`;
+}
+
 function screenBody(name) { return $(`#${name}-body`); }
 
 const RENDER = {
@@ -1229,6 +1271,7 @@ const RENDER = {
       <button type="button" data-go="paper"><b>모의 투자</b><span>${S.mode === 'paper' ? '사용 중 · ' : ''}시작 금액·초기화</span></button>
       <button type="button" data-go="keys"><b>실전 바이비트 연결</b><span>${S.key ? `연결됨 · ${esc(S.key.apiKey.slice(0, 4))}••••` : cloud.enabled() && cloud.vault() ? '연결 안 됨 · 🔑 다른 기기 키 있음' : '연결 안 됨'}</span></button>
       <button type="button" data-go="auto"><b>오토 모드·프로 모드 설정</b><span>배율·비중·익절·추가 진입·자동 손절</span></button>
+      <button type="button" data-go="pro"><b>⚡ 프로 모드 · 변동성 레이더</b><span>폭풍 비중 줄임·추가 진입 속도·거미줄 진입·멀티 포지션 · 코인별 날씨</span></button>
       <button type="button" data-go="cloud"><b>☁ 24시간 서버 ${cloud.enabled() ? '· 연결됨' : '· 로그인'}</b><span>${cloud.enabled() ? `${esc(cloud.email())} · ${beatText()}` : 'Google로 로그인하면 폰·패드를 꺼도 모의 투자·오토 모드가 계속 돌아요'}</span></button>
       ${sync.enabled() ? `<button type="button" data-go="sync"><b>깃허브 기기 연동 (예전 방식)</b><span>연결됨 · ${esc(sync.deviceName())} · ${sync.isLeader() ? '작동 중' : '보는 중'} · 24시간 서버 로그인으로 바꾸는 걸 추천해요</span></button>` : ''}
       <button type="button" data-go="backtest"><b>백테스트</b><span>지금 오토 설정을 과거 차트(최대 2년)에 돌려 보기</span></button>
@@ -1541,11 +1584,12 @@ const RENDER = {
         ${num('f-sldist', '청산가까지 거리의', a.slDistPct, 10, 98, 1, '% 지점')}
       </section>
       <section class="card"><div class="card-h"><b>프로 모드</b><span class="dim">시장 날씨 따라</span></div>
-        <label class="field sw"><span>프로 모드 켜기</span><input type="checkbox" id="f-pro" ${p.on ? 'checked' : ''}></label>
+        <button type="button" class="btn ghost wide" data-act="pro">⚡ 프로 모드 화면 — 폭풍 비중 줄임·거미줄 진입·변동성 레이더</button>
+        <label class="field sw"><span>날씨별 배율 켜기</span><input type="checkbox" id="f-pro" ${p.on ? 'checked' : ''}></label>
         ${num('f-wc', '☀️ 맑음 배율', p.levByWeather.clear, 1, 100, 1, '배')}
         ${num('f-wy', '⛅ 흐림 배율', p.levByWeather.cloudy, 1, 100, 1, '배')}
         ${num('f-ws', '⛈️ 폭풍 배율', p.levByWeather.storm, 1, 100, 1, '배')}
-        ${num('f-cut', '폭풍 때 1차 비중 줄이기', p.stormFirstCut, 0, 90, 5, '%')}
+        ${num('f-cut', `폭풍 때 1차 비중 줄이기(${p.stormOn ? '켜짐' : '꺼짐 — 프로 모드 화면에서 켜요'})`, p.stormFirstCut, 0, 90, 5, '%')}
         <p class="dim">날씨 = 5분봉 변동성(ATR)이 최근 이력에서 하위 50%면 맑음, 80% 넘으면 폭풍.</p>
       </section>
       <div class="row2"><button type="button" class="btn ghost" data-act="defaults">기본값으로</button><button type="button" class="btn primary" data-act="save">저장</button></div>`;
@@ -1582,6 +1626,7 @@ const RENDER = {
       }
       const b = e.target.closest('[data-act]');
       if (!b) return;
+      if (b.dataset.act === 'pro') { go('pro'); return; }
       if (b.dataset.act === 'defaults') { S.settings = merge(null); await saveSettings(); RENDER.auto(); toast('기본값으로 돌렸어요'); return; }
       if (b.dataset.act !== 'save') return;
       if (!syms.length) { toast('종목을 하나 이상 고르세요', true); return; }
@@ -1603,7 +1648,7 @@ const RENDER = {
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
           },
-          pro: { on: $('#f-pro').checked, levByWeather: { clear: n('f-wc', 1, 100), cloudy: n('f-wy', 1, 100), storm: n('f-ws', 1, 100) }, stormFirstCut: n('f-cut', 0, 90) },
+          pro: { ...S.settings.pro, on: $('#f-pro').checked, levByWeather: { clear: n('f-wc', 1, 100), cloudy: n('f-wy', 1, 100), storm: n('f-ws', 1, 100) }, stormFirstCut: n('f-cut', 0, 90) }, // 프로 화면의 켬/끔(폭풍·거미줄 등)은 그대로
         };
         await saveSettings();
         toast(S.run && S.run.on ? '저장했어요 — 다음 판단부터 적용돼요' : '저장했어요');
@@ -1830,6 +1875,85 @@ const RENDER = {
         if (!(await confirmSheet('연동 끊기', ['이 기기만 연동에서 빠져요. 지금 데이터는 이 기기에 그대로 남고, 깃허브에 올라간 데이터도 그대로예요.'], '끊기', true))) return;
         await sync.disconnect(); toast('연동을 끊었어요'); RENDER.sync(); renderStrip();
       }
+    };
+  },
+
+  pro() {
+    const el = screenBody('pro');
+    const p = S.settings.pro;
+    const a = S.settings.auto;
+    const ws = S.run && S.run.webStat;
+    const feats = [
+      { k: 'stormOn', chip: '폭풍 줄임' }, { k: 'addSpeed', chip: '속도 조절' }, { k: 'web', chip: '거미줄' }, { k: 'multi', chip: '멀티' },
+    ];
+    const onN = feats.filter((f) => p[f.k]).length;
+    const tg = (k) => `<button type="button" class="pro-tg${p[k] ? ' on' : ''}" data-pro="${k}" aria-pressed="${p[k] ? 'true' : 'false'}">${p[k] ? '켬' : '끔'}</button>`;
+    const card = (k, ico, title, desc, stat) => `<section class="pro-f${p[k] ? '' : ' off'}" data-feat="${k}">${pixIcon(PIX[ico])}<div>
+      <div class="pro-f-h"><b>${title}</b>${tg(k)}</div><p>${desc}</p><div class="pro-stat">${stat}</div></div></section>`;
+    const wx = (sym) => (S.analysis[sym] && S.analysis[sym].weather) || { tier: 'cloudy', pctile: null };
+    const btc = wx('BTCUSDT');
+    const rest = COINS.filter((c) => c !== 'BTCUSDT');
+    const pctTxt = (w) => (w.pctile == null ? '시세 받는 중' : `흔들림 ${Math.round(w.pctile * 100)}%`);
+    const cap = (sym, big = false) => { const w = wx(sym); const W = WEATHER[w.tier]; return `<div class="g-cap" data-sym="${sym}"><b>${short(sym)}</b> ${W.icon} ${W.name}${big ? ` · ${pctTxt(w)}` : w.pctile == null ? ' · 받는 중' : ''}</div>`; };
+    const rank = [...COINS].sort((x, y) => (wx(y).pctile ?? -1) - (wx(x).pctile ?? -1));
+    const lv = p.levByWeather || {};
+    const openN = Object.keys((S.run && S.run.on && S.run.trades) || {}).length;
+    el.innerHTML = `
+      <section class="card pro-gain"><div class="card-h"><b>🕸 거미줄로 본 이득</b></div>
+        ${ws && ws.n ? `<div class="big" id="web-gain">${usd(ws.gain, true)}</div>
+          <p class="dim small">거미줄 진입 ${ws.n}번 · 10칸 다 채움 ${ws.full}번 — 첫 가격에 한 번에 들어갔을 때보다 싸게(롱)·비싸게(숏) 산 만큼이에요. 끝난 손익이 아니라 들어간 가격 차이예요.</p>`
+          : `<div class="big dim" id="web-gain">아직 기록이 없어요</div><p class="dim small">거미줄 진입을 켜고 오토가 들어가면 여기에 쌓여요(${S.run && S.run.env === 'live' ? '실전' : '모의'} 오토 기준).</p>`}
+      </section>
+      <section class="pro-sum"><div class="pro-ring${onN ? '' : ' off'}"><b id="pro-n">${onN}/4</b><small>켜짐</small></div>
+        <div><b>프로 기능</b><p class="dim small">오토 모드(모의·실전, 기기·서버 모두)에 바로 적용돼요.</p>
+        <div class="pro-chips">${feats.map((f) => `<span class="${p[f.k] ? 'on' : ''}">${f.chip}</span>`).join('')}</div></div></section>
+      ${card('stormOn', 'storm', '폭풍 비중 줄임',
+        `날씨가 <b>폭풍</b>(5분봉 흔들림이 최근 기록 상위 20%)이면 1차 증거금을 ${p.stormFirstCut}% 줄여서 들어가요. 회의 판정·지표 신호 진입 모두.`,
+        `<span class="num good">1.13 → 1.17</span><small>백테스트 손익비(176일·5코인, 30% 줄임) · 폭풍 때 손실 −30% · 최대 낙폭 83% → 73% · 50% 줄이면 손익비 1.20</small>
+        <div class="pro-cut">${[20, 30, 50].map((c) => `<button type="button" class="${Number(p.stormFirstCut) === c ? 'on' : ''}" data-cut="${c}">${c}% 줄임</button>`).join('')}</div>`)}
+      ${card('addSpeed', 'speed', '추가 진입 속도 조절',
+        `BTC 15분봉 흐름이 내 포지션과 같은 방향이면 추가 진입 간격을 절반으로 줄여 더 빨리 채워요.`,
+        `<span class="num bad">1.02 → 0.96</span><small>백테스트 손익비(회의 판정 추가 매수) — 오히려 손해라 기본은 꺼져 있어요.</small>`)}
+      ${card('web', 'web', '거미줄 진입',
+        `1차 증거금을 <b>${p.webN || 10}칸</b>으로 나눠 한 칸만 먼저 들어가요. 값이 불리하게 갈수록(손절까지 거리의 절반 안에서) 한 칸씩 더 채우고, <b>5분이 지나면 지금 값이 평단보다 유리할 때만</b> 남은 칸을 한 번에 다 채워요.`,
+        `<span class="num bad">1.13 → 1.02</span><small>백테스트 손익비 — 거꾸로 가는 거래만 끝까지 채워지는 경우가 많아 손해였어요. 기본은 꺼져 있어요.</small>`)}
+      ${card('multi', 'multi', '멀티 포지션',
+        `여러 코인에 동시에 들어가요. 끄면 한 번에 한 코인만 — 열린 오토 포지션이 있으면 다른 코인 신호는 건너뛰어요.`,
+        `<span class="num">${openN}개</span><small>지금 열린 오토 포지션</small>`)}
+      <section class="card radar" id="radar"><div class="card-h"><b>📡 변동성 레이더</b><span class="tag">5분봉</span></div>
+        ${gaugeSvg(btc.pctile, true)}${cap('BTCUSDT', true)}
+        <div class="tier-btns">${['clear', 'cloudy', 'storm'].map((t) => `<span class="${t}${btc.tier === t ? ' on' : ''}">${WEATHER[t].icon} ${WEATHER[t].name}</span>`).join('')}</div>
+        <div class="gauges4">${rest.map((c) => `<div>${gaugeSvg(wx(c).pctile)}${cap(c)}</div>`).join('')}</div>
+        <p class="dim small">바늘은 지금 시세 흔들림이에요 — 5분봉 ATR(14)÷가격이 최근 약 33시간 기록 중 어디쯤인지(왼쪽 잔잔 → 오른쪽 출렁).</p>
+      </section>
+      <section class="card"><div class="card-h"><b>🏆 지금 흔들림 순위</b></div>
+        ${rank.map((c, i) => { const w = wx(c); const lvN = { clear: 1, cloudy: 2, storm: 3 }[w.tier]; return `<div class="rank-row"><b>${i + 1}</b><span><b>${short(c)}</b><br><small class="dim">${pctTxt(w)}</small></span><span class="wxchip">${WEATHER[w.tier].icon} ${WEATHER[w.tier].name}</span><span class="meter3">${[1, 2, 3].map((j) => `<i class="${j <= lvN ? 'on' : ''}"></i>`).join('')}</span></div>`; }).join('')}
+      </section>
+      <section class="card wx-legend"><div class="card-h"><b>날씨 보는 법</b></div>
+        <div>☀️ <b>맑음</b> — 흔들림 하위 50% · ${p.on ? `배율 ${lv.clear}배` : `배율 ${a.lev}배(날씨별 배율 꺼짐)`}</div>
+        <div>⛅ <b>흐림</b> — 50~80% · ${p.on ? `배율 ${lv.cloudy}배` : `배율 ${a.lev}배`}</div>
+        <div>⛈️ <b>폭풍</b> — 상위 20% · ${p.on ? `배율 ${lv.storm}배` : `배율 ${a.lev}배`} · ${p.stormOn ? `프로 1차 비중 ${p.stormFirstCut}% 줄임` : '1차 비중 그대로(폭풍 비중 줄임 꺼짐)'}</div>
+        <button type="button" class="btn ghost" data-go="auto">날씨별 배율 바꾸기 → 오토·프로 설정</button>
+      </section>`;
+    el.onclick = async (e) => {
+      const g = e.target.closest('[data-go]');
+      if (g) { go(g.dataset.go); return; }
+      const cut = e.target.closest('[data-cut]');
+      if (cut) {
+        S.settings.pro = { ...S.settings.pro, stormFirstCut: Number(cut.dataset.cut) };
+        await saveSettings(); toast(`폭풍 때 1차 비중을 ${cut.dataset.cut}% 줄여요`); RENDER.pro(); return;
+      }
+      const t = e.target.closest('[data-pro]');
+      if (!t) return;
+      const k = t.dataset.pro;
+      const next = !S.settings.pro[k];
+      const name = { stormOn: '폭풍 비중 줄임', addSpeed: '추가 진입 속도 조절', web: '거미줄 진입', multi: '멀티 포지션' }[k];
+      if (next && (k === 'web' || k === 'addSpeed')
+        && !(await confirmSheet(`${name} 켜기`, [`백테스트(176일·5코인)에서는 손익비가 ${k === 'web' ? '1.13 → 1.02' : '1.02 → 0.96'}로 <b>나빠졌어요</b>.`, '그래도 켤까요? 언제든 다시 끌 수 있어요.'], '켜기'))) return;
+      S.settings.pro = { ...S.settings.pro, [k]: next };
+      await saveSettings();
+      toast(`${name} ${next ? '켰어요' : '껐어요'}`);
+      RENDER.pro();
     };
   },
 
@@ -2305,6 +2429,7 @@ async function boot() {
 
   on((what) => {
     if (what === 'run') brakeAlert();
+    if ((what === 'bars' || what === 'run' || what === 'settings') && location.hash === '#pro' && !document.querySelector('#sheet:not([hidden])')) RENDER.pro();
     renderStrip();
     updateOffice(what);
     if (!$('#panel-trade').hidden) {

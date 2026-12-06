@@ -3,7 +3,7 @@
 // 물타기는 봉 종가의 손실률로 판단. 보수적으로 계산: 한 봉 안에서 익절과 손절(청산)이 둘 다 닿으면 손절이 먼저라고 봄,
 // 갭으로 손절가를 뛰어넘으면 그 봉 시가로 체결. 수수료 0.055%(시장가) 양쪽, 실제 펀딩비 기록 반영, 격리 마진·청산 = 증거금 전부 잃음.
 import { atr } from './ind.js';
-import { tpPrice, fixedSlPrice, autoSlPrice, indicators, ruleSignal, atrExits } from './strategy.js';
+import { tpPrice, fixedSlPrice, autoSlPrice, indicators, ruleSignal, atrExits, firstPctFor } from './strategy.js';
 
 export const FEE = 0.00055;
 const MMR = 0.005;
@@ -285,8 +285,7 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
         if (sig && !(cfg.skipWeak && sig.strength === 'weak')) {
           const tier = D.P.tier[i];
           const lev = Math.min(pro.on ? (pro.levByWeather[tier] || cfg.lev) : cfg.lev, D.inst.maxLev);
-          let pct = cfg.firstPct;
-          if (pro.on && tier === 'storm') pct *= 1 - pro.stormFirstCut / 100;
+          const pct = firstPctFor(cfg.firstPct, tier, pro); // 폭풍 비중 줄임(켜져 있으면)
           let qty;
           let ex = null;
           if (cfg.exit === 'atr') {

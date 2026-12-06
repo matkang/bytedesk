@@ -1,7 +1,7 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
 // 바이트데스크 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/health
 // 로그인은 Supabase Auth(Google · 예전 이메일 계정). 가입 순서로 앞의 N명(자리)만 서버를 씀 — core.ts seats()
-import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, tickHealth, code, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades, brakeAlert } from './core.ts';
+import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, tickHealth, code, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades, brakeAlert, news } from './core.ts';
 import { processLive, watchLive, liveClient, tgCommands, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, setKv, MAX_LEV } from './live.ts';
 // 1분마다(pg_cron → pg_net) 불림: 모의 포지션 익절·손절·청산 감시 + 오토 모드 판단. 폰·패드가 꺼져 있어도 돈다.
 
@@ -492,6 +492,10 @@ Deno.serve(async (req) => {
   if (path.endsWith('/act')) return serial(() => actHandler(req));
   if (path.endsWith('/watch')) return serial(() => watchHandler(req));
   if (path.endsWith('/signup')) return signupHandler();
+  if (path.endsWith('/news')) { // 회의 '분석 근거'의 뉴스(로그인 없이도 · 코인마다 10분 보관)
+    const sym = new URL(req.url).searchParams.get('sym') || 'BTCUSDT';
+    try { return json({ ok: true, ...(await news(sym)) }); } catch (e) { return json({ ok: false, items: [], error: String((e as Error).message || e) }); }
+  }
   if (path.endsWith('/health')) {
     const tryC = new URL(req.url).searchParams.get('try'); // 진단: 다른 커밋 앱 코드를 받아 실행만 해 봄(상태는 안 바꿈)
     if (tryC && /^[0-9a-f]{40}$/.test(tryC)) { try { const R = await loadCommit(tryC); return json({ ok: true, tried: tryC, engineFns: Object.keys(R.engine).length }); } catch (e) { return json({ ok: false, tried: tryC, error: String((e as Error).message || e) }); } }

@@ -307,6 +307,43 @@ export async function brakeAlert(uid: string, n: any, run: any, logs: any[]) {
   await tgSend(n, `⏸ ${run.env === 'live' ? '[실전] ' : '[모의] '}손실 브레이크 — ${m ? `연달아 ${m[1]}번 손실이라 ` : '연달아 손실이 나서 '}한국 시간 ${until}까지 새 진입을 쉬어요. 열린 포지션 관리는 계속해요.\n바로 다시 하려면 앱 오토 카드의 "손실 브레이크 풀기"를 누르세요.`);
 }
 
+// ── 뉴스(회의 '분석 근거' 화면용) — 구글 뉴스 RSS(한국어)에서 최근 기사 제목·출처·링크만. 판정에는 안 씀
+export const NEWS_Q: Record<string, string> = { BTCUSDT: '비트코인', ETHUSDT: '이더리움', SOLUSDT: '솔라나', XRPUSDT: '리플 XRP', DOGEUSDT: '도지코인' };
+const unent = (s: string) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '') // CDATA 풀고 태그 지운 뒤 글자 기호를 되돌림
+  .replace(/&#x([0-9a-f]+);/gi, (_m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
+  .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+export function parseNews(xml: string, max = 8) {
+  const items: { title: string; src: string; link: string; at: number }[] = [];
+  for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const x = m[1];
+    const get = (tag: string) => { const r = x.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`)); return r ? unent(r[1]).trim() : ''; };
+    const src = get('source');
+    let title = get('title');
+    if (src && title.endsWith(` - ${src}`)) title = title.slice(0, -(src.length + 3)); // 제목 끝 ' - 출처'는 출처 칸에 따로
+    const link = get('link');
+    const at = Date.parse(get('pubDate')) || 0;
+    if (title && /^https:\/\//.test(link)) items.push({ title: title.slice(0, 200), src: src.slice(0, 40), link: link.slice(0, 600), at });
+  }
+  return items.sort((a, b) => b.at - a.at).slice(0, max);
+}
+const newsCache: Record<string, { at: number; items: unknown[] }> = {};
+export async function news(sym: string) {
+  const q = NEWS_Q[sym];
+  if (!q) throw new Error('모르는 코인');
+  const c = newsCache[sym];
+  if (c && Date.now() - c.at < 10 * 60e3) return { items: c.items, cached: true };
+  try {
+    const r = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:2d`)}&hl=ko&gl=KR&ceid=KR:ko`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; bytedesk-news)' }, signal: AbortSignal.timeout(6000) });
+    if (!r.ok) throw new Error(`뉴스 ${r.status}`);
+    const items = parseNews(await r.text());
+    newsCache[sym] = { at: Date.now(), items };
+    return { items };
+  } catch (e) {
+    if (c) return { items: c.items, stale: true }; // 못 받으면 마지막으로 받은 것
+    throw e;
+  }
+}
+
 // ── 끝난 거래 기록(개수 제한 없음) ────────────────────────────
 export async function lastTradeAt(uid: string, mode: string) {
   const rows = await rest(`/rest/v1/trades?user_id=eq.${uid}&mode=eq.${mode}&select=at&order=at.desc&limit=1`);

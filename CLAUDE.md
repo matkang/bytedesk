@@ -30,6 +30,8 @@
 - 오토 실행 시간 `auto.hours` 0 = 끄기 전까지 계속(`run.until` 0). 서버가 돌리는 오토는 기기가 꺼져 있어도 계속.
 - 회의 판정(`analysis.js`, 3.2.0~) = '추세 눌림': 1시간·15분봉 추세(EMA20/50+기울기)가 같은 방향 + 5분봉 RSI가 반대로 깊이 눌림(롱 <35 · 숏 >65)일 때만 추세 쪽. 손절 15분봉 ATR×2, 목표 ×2. 회의 판정 추가 매수는 `auto.officeAdd`(기본 끔).
 - 손실 브레이크(`engine.js`, 모의·실전·기기·서버 같음): 오토 거래가 `auto.lossStreak`(기본 3)번 연속 손실이면 `auto.lossPauseH`(기본 2)시간 새 진입만 쉼(`run.pauseUntil`). 걸리면 화면 알림(`app.js brakeAlert`, 기기마다 한 번) + 텔레그램(`core.ts brakeAlert`, `notify.sent`의 `brake|시각`으로 한 번). 오토 카드 "손실 브레이크 풀기" = `engine.releaseBrake`.
+- 프로 기능(`settings.pro`, 3.3.0~, 화면 `#pro` = `app.js RENDER.pro`): `stormOn`(폭풍이면 1차 비중 `stormFirstCut`% 줄임 — `strategy.firstPctFor`, 회의·규칙·백테스트 같음) · `addSpeed`(BTC 15분 흐름이 같은 방향이면 추가 진입 간격 절반, 기본 끔) · `web`(거미줄 진입: 1차를 `webN`칸으로 나눠 첫 칸만, `engine.webFill`이 15초 점검/서버 1분마다 `strategy.webWant`대로 채움 — 밀린 만큼 · 5분 뒤 평단에 유리하면 전부, 이득은 `run.webStat`, 기본 끔) · `multi`(끄면 한 번에 한 코인, `engine.oneAtATime`). `pro.on`은 예전처럼 '날씨별 배율'. 오토 설정 저장은 `...S.settings.pro`로 이 칸들을 지키며 덮어씀. 백테스트(`tests/office_bt.mjs`): 폭풍 30% 줄임 손익비 1.13→1.17, 거미줄 1.13→1.02, 속도 조절 1.02→0.96(그래서 둘은 기본 끔).
+- 분석 근거(3.3.0~): `analysis.evidence`(1H 박스·볼린저·EMA20/50/200·15분 모멘텀·거래량 20봉·24h 고저·15분봉 20선·20일선)를 회의 결과 `m.ev`에 같이 — 판정엔 안 씀. 사무실 판정 아래 "분석 근거 보기"(`officeview.openEvidence`). 뉴스는 서버 `/bd/news?sym=`(`core.ts news`: 구글 뉴스 RSS 한국어, 코인별 10분 캐시, 실패하면 지난 캐시) → 이 길이 바뀌면 함수 다시 배포.
 - 앱 동기화(`cloud.js`): 4초마다 `kv?select=key,rev,updated_at`만 받고 바뀐 칸만 내용까지(5분마다 한 번은 전부). 서버 밖에서 kv를 고칠 땐 rev나 updated_at을 꼭 바꿔야 기기가 알아챔.
 - 바이비트 10006(요청 많음): 조회(GET)만 잠깐 쉬고 2번까지 다시.
 - 한 isolate 안에서 tick·act·watch는 `serial()`로 하나씩(앱 모듈의 전역 상태 `S`를 같이 쓰기 때문).
@@ -53,8 +55,8 @@
 
 ## 테스트
 - 준비: `pip install playwright && playwright install chromium` · Node 18+ · Deno.
-- `cd tests && python3 full.py`(114개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리).
-- 단위: `node add_unit.mjs`, `node unit.mjs`, `node office_pull.mjs`(회의 '추세 눌림' 판정).
+- `cd tests && python3 full.py`(114개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리), `pro_ui.py`(프로 화면 켬/끔·레이더·거미줄 진입·폭풍 줄임·멀티 끔·분석 근거 창).
+- 단위: `node add_unit.mjs`, `node unit.mjs`, `node office_pull.mjs`(회의 '추세 눌림' 판정), `node pro_unit.mjs`(폭풍 줄임·거미줄 계산·설정 옮기기·분석 근거).
 - 회의 백테스트: `node office_bt_fetch.mjs`(바이비트 과거 봉 → `tests/bt_data/`, 바이비트가 막힌 곳에선 못 받음) → `node office_bt.mjs [변형...]`(구간별 승률·손익비 비교). 회의 판정을 바꿀 땐 이걸로 예전과 비교. 서버: `cd server && deno run -A live_test.ts`.
 - 각 테스트는 끝에 `총 N개 중 통과 M개`를 찍음. 새 기능엔 테스트를 같이 추가.
 
