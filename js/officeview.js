@@ -169,7 +169,7 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
       <h4 class="ev-sec">■ 뉴스 근거 <small>구글 뉴스 · 참고용(판정엔 안 씀)</small></h4>
       <div class="ev-news" id="ev-news"><p class="dim">뉴스 불러오는 중…</p></div>
       <h4 class="ev-sec">■ 토론 결론</h4>
-      <div class="ev-debate"><div><b class="up">🐂 BULL 매수 근거</b><p></p></div><div><b class="down">🐻 BEAR 매도 근거</b><p></p></div></div>
+      <div class="ev-debate"><div><b class="up">매수 근거</b><p></p></div><div><b class="down">매도 근거</b><p></p></div></div>
       <p class="dim small">판정은 분석실 보고서 4개 점수에 토론·진입 규칙 신호를 더한 합계로 정해요(노란 줄). 나머지 숫자와 뉴스는 참고용이에요.</p></div>`;
     const dp = evm.querySelectorAll('.ev-debate p');
     dp[0].textContent = bull ? bull.text : '-';
