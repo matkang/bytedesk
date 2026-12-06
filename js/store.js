@@ -1,6 +1,6 @@
 // 기기 저장소 — IndexedDB 하나(kv). API 비밀 키는 평문으로 저장하지 않고
 // "꺼낼 수 없는(non-extractable)" HMAC CryptoKey 객체로만 저장한다. 앱도 다시 꺼내 볼 수 없다.
-const DB = 'bytedesk';
+const DB = 'bytedesk'; // 앱 이름이 Coin Desk로 바뀌어도 그대로(바꾸면 이 기기의 모의 계좌·기록·설정을 못 읽음)
 let dbp = null;
 let mem = null; // IndexedDB가 막힌 경우(사생활 보호 모드 등) 이번 실행 동안만
 const watchers = new Set(); // 기기 연동·서버 연결이 변경을 알아채도록

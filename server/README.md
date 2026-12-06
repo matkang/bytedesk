@@ -1,6 +1,6 @@
-# 바이트데스크 24시간 서버 (Supabase)
+# Coin Desk 24시간 서버 (Supabase)
 
-- 프로젝트: `바이트데스크` (ref `ywpdwcnzkykbbqocgzew`, 서울 ap-northeast-2)
+- 프로젝트: `Coin Desk` (ref `ywpdwcnzkykbbqocgzew`, 서울 ap-northeast-2)
 - Edge Function `bd` = 이 폴더의 `index.ts` + `core.ts` + `live.ts`
   - `/bd/tick` 1분마다 pg_cron(`bytedesk-tick`)이 부름 — 모의 익절·손절·청산 감시 + 오토 모드(실전 키 맡긴 사람 먼저, 42초 넘으면 남은 사람은 다음 분에)
   - `/bd/watch` 15초마다(`bytedesk-watch-live`) — 실전 포지션 진입·종료 → 텔레그램
@@ -23,7 +23,7 @@
 - 실전 키 상태 `kv.keyinfo` {expires, chk, warnDay, fail}: 6시간마다 바이비트 `query-api`로 만료일 확인 → 7일 안이면 하루 한 번 알림. 10003/33004 거절 3분 연속 → 오토 끔 + `live_key.enabled=false` + `livesrv.err` + 텔레그램. 새 키를 맡기면 keyinfo 초기화.
 - 계정 삭제(`deleteMe`): `live_key` 먼저 지우고 Auth 계정 삭제 → 모든 표가 `ON DELETE CASCADE`로 같이 지워짐.
 - Google 켜는 법(대시보드에서 직접):
-  1. Google Cloud Console → API 및 서비스 → OAuth 동의 화면(외부, 앱 이름 바이트데스크) → **프로덕션으로 게시**.
+  1. Google Cloud Console → API 및 서비스 → OAuth 동의 화면(외부, 앱 이름 Coin Desk) → **프로덕션으로 게시**.
   2. 사용자 인증 정보 → OAuth 클라이언트 ID(웹) — 승인된 JavaScript 원본 `https://matkang.github.io`, 승인된 리디렉션 URI `https://ywpdwcnzkykbbqocgzew.supabase.co/auth/v1/callback`.
   3. Supabase → Authentication → Sign In / Providers → Google 켜고 Client ID·Secret 붙여넣기 · "Allow new users to sign up" 켜 둠.
   4. Supabase → Authentication → URL Configuration → Site URL `https://matkang.github.io/bytedesk/`, Redirect URLs에 같은 주소 추가.

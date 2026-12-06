@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.3.7';
+const VERSION = '3.4.0';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -168,7 +168,7 @@ function notify(title, body) {
 async function askNotify() {
   if (!('Notification' in window)) { toast('이 브라우저는 알림을 지원하지 않아요 — 아이폰은 홈 화면에 추가한 앱에서만 돼요', true); return; }
   const r = await Notification.requestPermission();
-  if (r === 'granted') { toast('알림을 켰어요'); notify('바이트데스크 알림 테스트', '포지션이 닫히면 이렇게 알려드려요'); } else toast('알림이 허용되지 않았어요 — 설정 앱에서 바꿀 수 있어요', true);
+  if (r === 'granted') { toast('알림을 켰어요'); notify('Coin Desk 알림 테스트', '포지션이 닫히면 이렇게 알려드려요'); } else toast('알림이 허용되지 않았어요 — 설정 앱에서 바꿀 수 있어요', true);
   RENDER.settings();
 }
 
@@ -249,7 +249,7 @@ function welcome() {
   w.setAttribute('aria-modal', 'true');
   w.innerHTML = `<div class="gcard wcard">
     <img class="w-logo" src="icons/icon-192.png" alt="" width="72" height="72">
-    <h2>바이트데스크</h2>
+    <h2>Coin Desk</h2>
     <p class="w-sub">픽셀 직원 13명이 바이비트 시세를 보고 회의해서 코인 선물 매매를 도와줘요</p>
     <ul class="w-feat">
       <li><i>🏢</i><span><b>사무실 회의</b> — 롱·숏·관망 판정과 확신도</span></li>
@@ -1417,7 +1417,7 @@ const RENDER = {
       <button type="button" data-act="update"><b>업데이트 확인</b><span id="updsub">지금 v${VERSION} · 새 버전은 자동으로 바뀌어요 · 누르면 지금 확인</span></button>
       <button type="button" data-go="install"><b>홈 화면에 설치</b><span>아이폰·안드로이드</span></button>
       <button type="button" data-act="reset" class="danger-t"><b>이 기기 데이터 지우기</b><span>키·설정·기록 삭제</span></button>
-    </nav><p class="dim center">바이트데스크 v${VERSION} · 이 앱은 투자 조언이 아니에요 · <a href="privacy.html" target="_blank" rel="noopener">개인정보·이용 안내</a><br>글꼴: 갈무리(Galmuri, SIL OFL 1.1)</p>`;
+    </nav><p class="dim center">Coin Desk v${VERSION} · 이 앱은 투자 조언이 아니에요 · <a href="privacy.html" target="_blank" rel="noopener">개인정보·이용 안내</a><br>글꼴: 갈무리(Galmuri, SIL OFL 1.1)</p>`;
     el.onclick = async (e) => {
       const g = e.target.closest('[data-go]');
       if (g) { go(g.dataset.go); return; }
@@ -1955,7 +1955,7 @@ const RENDER = {
     if (!sync.enabled()) {
       el.innerHTML = `<section class="card guide"><div class="card-h"><b>아이폰·아이패드 같이 보기</b></div>
         <p class="dim">설정·모의 잔액·포지션·오토 모드·매매 기록을 내 깃허브의 <b>비공개 저장소(Gist)</b> 하나에 올려서 두 기기가 같은 걸 보게 해요. 실전 바이비트 키는 옮기지 않아요(기기마다 따로 연결).</p>
-        <ol><li><a href="https://github.com/settings/tokens/new?scopes=gist&description=bytedesk-sync" target="_blank" rel="noopener"><b>여기</b></a>를 눌러 깃허브 토큰을 만들어요. 권한은 <b>gist</b> 하나만 체크된 그대로 두고, 만료(Expiration)는 원하는 대로.</li>
+        <ol><li><a href="https://github.com/settings/tokens/new?scopes=gist&description=coindesk-sync" target="_blank" rel="noopener"><b>여기</b></a>를 눌러 깃허브 토큰을 만들어요. 권한은 <b>gist</b> 하나만 체크된 그대로 두고, 만료(Expiration)는 원하는 대로.</li>
         <li>맨 아래 <b>Generate token</b> → 나온 <b>ghp_…</b> 값을 복사해요.</li>
         <li>아래에 붙여넣고 연결. 다른 기기에서도 같은 토큰을 넣으면 끝.</li></ol>
         <label class="field col"><span>깃허브 토큰</span><input id="sy-token" class="sy-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ghp_…"></label>
@@ -2163,7 +2163,7 @@ const RENDER = {
     const el = screenBody('install');
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     el.innerHTML = `<section class="card guide"><div class="card-h"><b>${ios ? '아이폰 (사파리)' : '안드로이드 (크롬)'}</b></div><ol>
-      ${ios ? '<li>사파리에서 이 주소를 열어요.</li><li>아래 가운데 <b>공유 버튼(□↑)</b>을 눌러요.</li><li><b>홈 화면에 추가</b> → <b>추가</b>.</li><li>홈 화면의 바이트데스크 아이콘으로 열어요.</li>'
+      ${ios ? '<li>사파리에서 이 주소를 열어요.</li><li>아래 가운데 <b>공유 버튼(□↑)</b>을 눌러요.</li><li><b>홈 화면에 추가</b> → <b>추가</b>.</li><li>홈 화면의 Coin Desk 아이콘으로 열어요.</li>'
         : '<li>크롬에서 이 주소를 열어요.</li><li>오른쪽 위 <b>⋮</b> → <b>앱 설치</b>(또는 홈 화면에 추가).</li><li>홈 화면 아이콘으로 열어요.</li>'}
       </ol>${deferredInstall ? '<button type="button" class="btn primary" data-act="inst">지금 설치</button>' : ''}</section>`;
     el.onclick = async (e) => {

@@ -1,6 +1,6 @@
-# 바이트데스크
+# Coin Desk (예전 이름: 바이트데스크)
 
-바이비트 코인 선물 자동매매 PWA. 앱 주소: https://matkang.github.io/bytedesk/ (GitHub Pages가 이 저장소 `main`의 맨 위를 그대로 내보냄)
+바이비트 코인 선물 자동매매 PWA. 3.4.0(2026-12-06)에 이름을 바이트데스크 → **Coin Desk**로 바꿈 — 화면·알림·안내 글만. 안쪽 이름은 일부러 그대로: 앱 주소·저장소(`matkang/bytedesk`), 기기 저장소 `store.js DB 'bytedesk'`(바꾸면 기기 데이터 못 읽음), 오토 잠금 `bytedesk-engine`, 기기 연동 파일 `bytedesk-sync.json`, 실전 키 암호 salt `bytedesk-live-key-v1`(바꾸면 맡긴 키 못 풂), 크론 `bytedesk-*`, sw 캐시 접두 `bd-`. 바꾸기 전 백업: 태그 `v3.3.7`(main d852318) + `kv_backup` 2026-12-06. 앱 주소: https://matkang.github.io/bytedesk/ (GitHub Pages가 이 저장소 `main`의 맨 위를 그대로 내보냄)
 (2026-12-05까지는 matkang/goldbot 저장소의 `bytedesk/` 폴더였음 — 거기는 이제 새 주소 안내 페이지.)
 
 사용자는 "형". 대답·UI 문구·코드 주석은 모두 한국어로, 쉬운 말로 써요.
@@ -61,7 +61,7 @@
 
 ## 테스트
 - 준비: `pip install playwright && playwright install chromium` · Node 18+ · Deno.
-- `cd tests && python3 full.py`(114개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리), `manual_ui.py`(회의 진입 설정(수동): 저장·최소 확신도·유효 시간·직접 배율·익절/손절 %·판정 바로 진입 옮김), `pro_ui.py`(프로 화면 켬/끔·날씨별 배율 저장·오토 설정과 나눔·레이더·거미줄 진입·폭풍 줄임·멀티 끔·뉴스 반영·BTC 뚜렷·분석 근거 창).
+- `cd tests && python3 full.py`(115개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리), `manual_ui.py`(회의 진입 설정(수동): 저장·최소 확신도·유효 시간·직접 배율·익절/손절 %·판정 바로 진입 옮김), `pro_ui.py`(프로 화면 켬/끔·날씨별 배율 저장·오토 설정과 나눔·레이더·거미줄 진입·폭풍 줄임·멀티 끔·뉴스 반영·BTC 뚜렷·분석 근거 창).
 - 단위: `node add_unit.mjs`, `node unit.mjs`, `node pro_unit.mjs`(폭풍 줄임·거미줄 계산·설정 옮기기·분석 근거·뉴스 점수), `node strict_unit.mjs`(BTC 뚜렷할 때만), `node adopt_unit.mjs`(오토가 이어받기).
 - 회의 백테스트: `node office_bt_fetch.mjs`(바이비트 과거 봉 → `tests/bt_data/`, 바이비트가 막힌 곳에선 못 받음) → `node office_bt.mjs [변형...]`(구간별 승률·손익비 비교). 회의 판정을 바꿀 땐 이걸로 예전과 비교(`LEV=30`·`LAST=30`·`BYSYM=1`·`BTCSPLIT=1` = BTC 흐름 같음·애매·반대로 나눔). 'BTC 흐름과 같은 방향만' 켬/끔: 회의는 `node office_bt.mjs base BTC끔 추가매수포함 추가매수+BTC끔`, 규칙 진입은 `node btc_align_bt.mjs`(앱 `backtest.simulate`, 형 오토 설정). 서버: `cd server && deno run -A live_test.ts`.
 - 각 테스트는 끝에 `총 N개 중 통과 M개`를 찍음. 새 기능엔 테스트를 같이 추가.

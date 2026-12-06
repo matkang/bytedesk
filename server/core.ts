@@ -1,5 +1,5 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
-// 바이트데스크 서버 공용 — 앱의 모듈(app/*.js)을 그대로 불러와 같은 규칙으로 계산한다.
+// Coin Desk 서버 공용 — 앱의 모듈(app/*.js)을 그대로 불러와 같은 규칙으로 계산한다.
 // 저장은 public.kv(사용자별 key → value, rev). 동시에 고치면 rev가 달라 다시 시도.
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 let SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -259,7 +259,7 @@ let aesKey: CryptoKey | null = null;
 async function serverKey() {
   if (aesKey) return aesKey;
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(SB_KEY), 'HKDF', false, ['deriveKey']);
-  aesKey = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('bytedesk-live-key-v1'), info: new Uint8Array() }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  aesKey = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('bytedesk-live-key-v1') /* 예전 이름 그대로 — 바꾸면 맡긴 실전 키를 못 풂 */, info: new Uint8Array() }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   return aesKey;
 }
 const b64 = (u8: Uint8Array) => { let s = ''; for (const c of u8) s += String.fromCharCode(c); return btoa(s); };
@@ -333,7 +333,7 @@ export async function news(sym: string) {
   const c = newsCache[sym];
   if (c && Date.now() - c.at < 10 * 60e3) return { items: c.items, cached: true };
   try {
-    const r = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:2d`)}&hl=ko&gl=KR&ceid=KR:ko`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; bytedesk-news)' }, signal: AbortSignal.timeout(6000) });
+    const r = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:2d`)}&hl=ko&gl=KR&ceid=KR:ko`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; coindesk-news)' }, signal: AbortSignal.timeout(6000) });
     if (!r.ok) throw new Error(`뉴스 ${r.status}`);
     const items = parseNews(await r.text());
     newsCache[sym] = { at: Date.now(), items };

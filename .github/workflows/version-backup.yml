@@ -35,10 +35,10 @@ jobs:
             if git rev-parse -q --verify "refs/tags/$T" >/dev/null; then echo "$T 이미 있음 — 건너뜀"; return 0; fi
             git tag "$T" "$SHA"
             git push origin "refs/tags/$T"
-            gh release create "$T" --verify-tag --title "바이트데스크 $T" --notes "$NOTE"
+            gh release create "$T" --verify-tag --title "Coin Desk $T" --notes "$NOTE"
             echo "$T 백업함 → $SHA"
           }
-          NOTE="바이트데스크 이 버전의 전체 코드 백업이에요. 아래 Source code(zip)로 받을 수 있고, jsDelivr로도 열려요: https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@TAG/"
+          NOTE="Coin Desk 이 버전의 전체 코드 백업이에요. 아래 Source code(zip)로 받을 수 있고, jsDelivr로도 열려요: https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@TAG/"
           # 이 저장소로 옮긴 첫 버전(한 번만)
           make "v2.9.8" "a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f" "${NOTE/TAG/v2.9.8}" || true
           if [ -n "$IN_TAG" ]; then

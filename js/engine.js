@@ -91,7 +91,7 @@ async function grabLock() {
   if (lockRelease) return true; // 이 탭이 이미 잡고 있음(다른 곳에서 오토가 꺼져도 잠금이 남아 있던 경우)
   if (typeof navigator === 'undefined' || !navigator.locks) return true;
   return new Promise((resolve) => {
-    navigator.locks.request('bytedesk-engine', { ifAvailable: true }, (lock) => {
+    navigator.locks.request('bytedesk-engine', /* 예전 이름 그대로 — 바꾸면 옛 버전 탭과 잠금이 안 겹침 */ { ifAvailable: true }, (lock) => {
       if (!lock) { resolve(false); return undefined; }
       resolve(true);
       return new Promise((rel) => { lockRelease = rel; });

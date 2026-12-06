@@ -1,5 +1,5 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
-// 바이트데스크 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/health
+// Coin Desk 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/health
 // 로그인은 Supabase Auth(Google · 예전 이메일 계정). 가입 순서로 앞의 N명(자리)만 서버를 씀 — core.ts seats()
 import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, tickHealth, code, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades, brakeAlert, news } from './core.ts';
 import { processLive, watchLive, liveClient, tgCommands, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, setKv, MAX_LEV } from './live.ts';
@@ -167,7 +167,7 @@ async function processUser(uid: string) {
       for (const t of ev) await tgSend(n, t);
       await runAlert(uid, n, state.S.run, state.S.logs || [], state.S.settings, strategy.short);
       await brakeAlert(uid, n, state.S.run, state.S.logs || []);
-      if (n.down_alert_at) { await tgSend(n, '✅ 바이트데스크 서버가 다시 정상으로 돌아가요'); await putNotify(uid, { down_alert_at: null }); }
+      if (n.down_alert_at) { await tgSend(n, '✅ Coin Desk 서버가 다시 정상으로 돌아가요'); await putNotify(uid, { down_alert_at: null }); }
       if (o.daily !== false) await dailySummary(uid, n, st2, state.S.run);
     }
   } catch { /* 알림 실패는 매매에 영향 없음 */ }
@@ -229,7 +229,7 @@ async function adminReport() {
   const fails = Object.entries(st.fails || {});
   const ago = st.at ? Math.round((Date.now() - st.at) / 1000) : null;
   return [
-    '🛠 [관리자] 바이트데스크 서버',
+    '🛠 [관리자] Coin Desk 서버',
     `👥 가입 ${s.total ?? '?'}명 · 자리 ${s.cap}명${s.total !== null && s.total > s.cap ? ` (자리 없는 사람 ${s.total - s.cap}명)` : ''}${s.err ? ` · 목록 오류: ${s.err}` : ''}`,
     `🤖 오토 켜짐 ${on.length}명(실전 ${on.filter((r) => r.value.env === 'live').length}) · 서버에 실전 키 ${lk.filter((r) => r.enabled).length}명${lk.some((r) => !r.enabled) ? ` (멈춤 ${lk.filter((r) => !r.enabled).length})` : ''}`,
     `⏱ 마지막 1분 처리 ${st.ms !== undefined ? `${(st.ms / 1000).toFixed(1)}초` : '-'} · ${st.users ?? 0}명${st.skipped ? ` · 밀림 ${st.skipped}명` : ''}${ago !== null ? ` (${ago}초 전)` : ''}`,
@@ -242,7 +242,7 @@ async function adminReport() {
 // 같은 사람 처리에서 오류가 계속 나면: 그 사람 텔레그램 + 관리자 텔레그램
 async function failAlert(uid: string, f: { n: number; msg: string }, seat: any) {
   const n = await getNotify(uid);
-  await tgSend(n, `⚠ 바이트데스크 서버가 내 계정을 처리하다 ${f.n}분째 오류가 나요: ${f.msg}\n계속되면 앱을 열어 확인해 주세요. 열린 실전 포지션은 바이비트에 걸린 익절·손절대로 유지돼요.`);
+  await tgSend(n, `⚠ Coin Desk 서버가 내 계정을 처리하다 ${f.n}분째 오류가 나요: ${f.msg}\n계속되면 앱을 열어 확인해 주세요. 열린 실전 포지션은 바이비트에 걸린 익절·손절대로 유지돼요.`);
   if (seat.owner && seat.owner !== uid) await tgSend(await ownerNotify(seat), `⚠ [관리자] 사용자 ${uid.slice(0, 8)} 처리 오류 ${f.n}분째: ${f.msg}`);
 }
 const rotate = <T,>(a: T[], k: number) => (a.length ? [...a.slice(k % a.length), ...a.slice(0, k % a.length)] : a);
@@ -357,7 +357,7 @@ async function actHandler(req: Request) {
         const msg = [...ups].reverse().find((u: any) => u.message && u.message.chat && u.message.chat.type === 'private');
         if (!msg) throw new Error(`텔레그램에서 @${me.username} 봇에게 아무 말이나 먼저 보내고 다시 눌러주세요`);
         await putNotify(uid, { tg_token: token, tg_chat: String(msg.message.chat.id), bot: me.username, down_alert_at: null });
-        await tgSend({ tg_token: token, tg_chat: String(msg.message.chat.id) }, '✅ 바이트데스크 알림이 연결됐어요. 진입·익절·손절·청산, 매일 아침 9시 어제 성적, 서버 이상을 여기로 보내드려요.');
+        await tgSend({ tg_token: token, tg_chat: String(msg.message.chat.id) }, '✅ Coin Desk 알림이 연결됐어요. 진입·익절·손절·청산, 매일 아침 9시 어제 성적, 서버 이상을 여기로 보내드려요.');
         tgOut.tg = { on: true, bot: me.username };
       } else if (o.op === 'tgOff') {
         await putNotify(uid, { tg_token: null, tg_chat: null, bot: null });
@@ -368,7 +368,7 @@ async function actHandler(req: Request) {
       } else if (o.op === 'tgTest') {
         const n = await getNotify(uid);
         if (!n || !n.tg_chat) throw new Error('텔레그램이 연결돼 있지 않아요');
-        await tgSend(n, '🔔 바이트데스크 알림 시험이에요');
+        await tgSend(n, '🔔 Coin Desk 알림 시험이에요');
       } else if (o.op === 'tgEvent' && typeof o.key === 'string' && typeof o.text === 'string') {
         // 실전 진입·종료(기기가 알아챔) → 텔레그램. 여러 기기가 같은 걸 보내도 한 번만
         // 서버가 실전 키를 맡고 있으면 실전 알림은 서버 감시(15초)만 보냄 — 오래 꺼져 있던 기기가 예전 변화를 보내는 것 막음

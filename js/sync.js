@@ -8,7 +8,7 @@
 import * as store from './store.js';
 
 const API = 'https://api.github.com';
-const FILE = 'bytedesk-sync.json';
+const FILE = 'bytedesk-sync.json'; // 예전 이름 그대로(바꾸면 이미 연동한 기기끼리 못 찾음)
 const POLL = 5e3;     // 받아오기 간격
 const BEAT = 20e3;    // 작동 기기가 "살아 있음"을 올리는 간격
 const LEASE = 45e3;   // 이 시간 동안 소식이 없으면(앱이 잠듦) 다른 기기가 이어받음
@@ -249,7 +249,7 @@ export async function connect(token, name) {
       if (!alive(lease) || !theirs(lease)) { if (hooks.canLead(lease)) await claim(); }
     } else {
       leader = true; since = Date.now();
-      const body = JSON.stringify({ description: '바이트데스크 기기 연동(지우지 마세요)', public: false, files: { [FILE]: { content: JSON.stringify(doc(await snapshot())) } } });
+      const body = JSON.stringify({ description: 'Coin Desk 기기 연동(지우지 마세요)', public: false, files: { [FILE]: { content: JSON.stringify(doc(await snapshot())) } } });
       const g = await (await gh('/gists', { method: 'POST', body })).json();
       cfg.gistId = g.id;
       await store.set('sync', cfg);

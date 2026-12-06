@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "바이트데스크",
-  "short_name": "바이트데스크",
+  "name": "Coin Desk",
+  "short_name": "Coin Desk",
   "description": "픽셀 직원 13명이 회의해서 도와주는 바이비트 코인 선물 모의·자동매매 앱",
   "lang": "ko",
   "start_url": "./",

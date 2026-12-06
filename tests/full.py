@@ -1,4 +1,4 @@
-# 바이트데스크 전 기능 점검 — 가짜 바이비트 위에서 실제 화면을 눌러 확인
+# Coin Desk 전 기능 점검 — 가짜 바이비트 위에서 실제 화면을 눌러 확인
 import json, re, sys, time
 from playwright.sync_api import sync_playwright
 from mock import Mock, serve, APIKEY, SECRET
@@ -240,6 +240,11 @@ with sync_playwright() as pw:
     pg.fill('#pstart', '5000'); pg.click('[data-act=preset]'); pg.wait_for_timeout(300); confirm(pg); pg.wait_for_timeout(700)
     st = idb(pg, 'paper')
     check('B39 모의 계좌 초기화(5,000)', st['balance'] == 5000 and not st['hist'] and not st['pos'])
+    # 이름 바꿈(3.4.0): 바이트데스크 → Coin Desk(화면·홈 화면 이름) · 기기 저장소 이름은 그대로(데이터 유지)
+    _mf = pg.evaluate("() => fetch('manifest.webmanifest').then(r => r.json())")
+    _body = pg.evaluate("() => document.documentElement.innerText + ' ' + document.title + ' ' + (document.querySelector('meta[name=apple-mobile-web-app-title]') || {}).content")
+    _dbs = pg.evaluate("() => indexedDB.databases ? indexedDB.databases().then(l => l.map(d => d.name)) : ['bytedesk']")
+    check('B39n 이름 Coin Desk(제목·홈 화면 이름·화면에 바이트데스크 없음) · 기기 저장소는 그대로', pg.title() == 'Coin Desk' and _mf['name'] == 'Coin Desk' and _mf['short_name'] == 'Coin Desk' and '바이트데스크' not in _body and 'bytedesk' in _dbs, f"{pg.title()} {_mf.get('name')} {_dbs}")
     check('B40 오류 없음', not errs, '; '.join(errs[:3]))
     ctx.close()
 
