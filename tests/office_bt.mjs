@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { meeting } from '../js/analysis.js';
 import { DEFAULTS, marketTrend, htfTrend } from '../js/strategy.js';
-import { ema, rsi, atr } from '../js/ind.js';
+import { ema, rsi, atr, bb } from '../js/ind.js';
 
 const DIR = new URL('./bt_data/', import.meta.url);
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json'));
@@ -58,8 +58,11 @@ function verdicts(sym) {
     const a15 = atr(b15, 14)[q];
     const a60 = atr(b60, 14)[j];
     const box = b15.slice(-21, -1);
+    const c5 = b5.map((b) => b.c); const bd = bb(c5, 20, 2); const z = c5.length - 1;
+    const r15 = rsi(c15, 14);
     out.push({
       t15: f20[q] > f50[q] && f20[q] > f20[q - 3] ? 'up' : f20[q] < f50[q] && f20[q] < f20[q - 3] ? 'down' : null,
+      pb: (c5[z] - bd.lo[z]) / (bd.up[z] - bd.lo[z] || 1), rsi15: r15[q],
       a15, a60, hi20: Math.max(...box.map((b) => b.h)), lo20: Math.min(...box.map((b) => b.l)), c15: c15[q],
       h1s: e20[j] > e50[j] && e20[j] > e20[j - 3] ? 'up' : e20[j] < e50[j] && e20[j] < e20[j - 3] ? 'down' : null,
       i, T, m, px, mkt: marketTrend(bt15),
@@ -88,7 +91,7 @@ function simulate(sym, vs, v) {
       if (m.conf < (v.minConf ?? 65)) continue;
       side = m.final;
     }
-    if (x.mkt && ((x.mkt === 'up' && side === 'short') || (x.mkt === 'down' && side === 'long'))) continue; // BTC 흐름 반대
+    if (!v.noBtc && x.mkt && ((x.mkt === 'up' && side === 'short') || (x.mkt === 'down' && side === 'long'))) continue; // BTC 흐름 반대
     if (v.filter && !v.filter(x, side)) continue;
     const entry = x.px;
     const slD = (v.sl60 ? v.sl60 * x.a60 : v.side || v.slAtr ? (v.slAtr || 1.5) * x.a15 : Math.abs(m.plan.sl - entry)) * (v.slMul || 1);
@@ -157,6 +160,12 @@ export const VARIANTS = {
   '회의+추세+눌림': { filter: (x, s) => x.h1s === (s === 'long' ? 'up' : 'down') && (s === 'long' ? x.rsi < 50 : x.rsi > 50) },
   '회의ATR손절': { slAtr: 1.5 },
   '회의+1h손절': { sl60: 1.5 },
+  'P38': { slAtr: 2, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 38 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 62 ? 'short' : null) },
+  'P35|BB': { slAtr: 2, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && (x.rsi < 35 || x.pb < 0.05) ? 'long' : x.h1s === 'down' && x.t15 === 'down' && (x.rsi > 65 || x.pb > 0.95) ? 'short' : null) },
+  'P35|BB10': { slAtr: 2, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && (x.rsi < 35 || x.pb < 0.1) ? 'long' : x.h1s === 'down' && x.t15 === 'down' && (x.rsi > 65 || x.pb > 0.9) ? 'short' : null) },
+  'P35_1h만': { slAtr: 2, side: (x) => (x.h1s === 'up' && x.rsi < 35 ? 'long' : x.h1s === 'down' && x.rsi > 65 ? 'short' : null) },
+  'P35_15m만': { slAtr: 2, side: (x) => (x.t15 === 'up' && x.h1 === 'up' && x.rsi < 35 ? 'long' : x.t15 === 'down' && x.h1 === 'down' && x.rsi > 65 ? 'short' : null) },
+  'P35_BTC무시': { noBtc: true, slAtr: 2, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 35 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 65 ? 'short' : null) },
   '눌림35손절2': { slAtr: 2, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 35 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 65 ? 'short' : null) },
   '눌림35+강추세': { side: (x) => (Math.abs(x.h1slope) < 0.15 ? null : x.h1s === 'up' && x.t15 === 'up' && x.rsi < 35 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 65 ? 'short' : null) },
   '눌림40+강추세': { side: (x) => (Math.abs(x.h1slope) < 0.15 ? null : x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
@@ -197,4 +206,9 @@ if (process.env.LAST) {
     const all = Object.keys(D).flatMap((s) => simulate(s, pre[s], v)).filter((t) => t.at >= from);
     for (const side of ['long', 'short']) { const x = stats(all.filter((t) => t.side === side)); console.log(`최근${process.env.LAST}일`, name, side, JSON.stringify(x)); }
   }
+}
+
+// 코인별: BYSYM=1 node office_bt.mjs 변형
+if (process.env.BYSYM) {
+  for (const [name, v] of Object.entries(V)) for (const s of Object.keys(D)) { const x = stats(simulate(s, pre[s], v)); console.log('코인별', name, s, x.n, `${x.win}%`, `PF${x.pf}`, `평균ROE${x.avgRoe}`); }
 }
