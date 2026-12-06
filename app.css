@@ -142,6 +142,7 @@ input[type=range] { padding: 0; border: 0; background: none; accent-color: var(-
 .sheet-card { width: 100%; max-width: 640px; margin: 0 auto; background: var(--card); border-radius: 16px 16px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
 .sheet-card h3 { margin: 0 0 8px; }
 .sheet-lines p { margin: 6px 0; font-size: 14px; color: #d4d2e6; }
+.sheet-lines p.warn { color: #f3b37a; font-size: 13px; }
 #toast, #install-banner { position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 30; max-width: 600px; margin: 0 auto; padding: 12px 14px; border-radius: 12px; background: #2b2b3e; border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 #toast.bad { border-color: var(--down); color: #ffd0d5; }
 #toast { cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; z-index: 60; } /* 누르면 닫힘 · 첫 화면·가이드 창 위에도 보이게 */

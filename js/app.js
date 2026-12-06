@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.1.4';
+const VERSION = '3.1.5';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -168,6 +168,8 @@ function toast(msg, bad = false, ms = 3200) {
   if (!t.onclick) t.onclick = () => { clearTimeout(toast.h); t.hidden = true; };
 }
 
+// 서버에 로그인 안 한 기기의 실전 오토 경고(서버 오토와 겹칠 수 있음)
+const DUP_WARN = '⚠ 이 기기는 24시간 서버에 로그인돼 있지 않아요. 서버(다른 기기)에서도 실전 오토가 돌고 있으면 같은 바이비트 계좌를 오토 두 개가 같이 매매해요 — 서버를 쓰고 있다면 이 기기 오토는 켜지 말고 설정 → 서버에서 Google로 로그인하세요.';
 function confirmSheet(title, lines, okText = '확인', danger = false) {
   return new Promise((resolve) => {
     const s = $('#sheet');
@@ -177,7 +179,7 @@ function confirmSheet(title, lines, okText = '확인', danger = false) {
     $('h3', s).textContent = title;
     $('[data-r="1"]', s).textContent = okText;
     const box = $('.sheet-lines', s);
-    lines.forEach((l) => { const p = document.createElement('p'); p.textContent = l; box.appendChild(p); });
+    lines.forEach((l) => { const p = document.createElement('p'); p.textContent = l; if (l.startsWith('⚠')) p.className = 'warn'; box.appendChild(p); });
     s.hidden = false;
     s.onclick = (e) => {
       const r = e.target.closest('[data-r]');
@@ -1047,7 +1049,7 @@ function renderAuto() {
     const trades = Object.entries(S.run.trades || {});
     const elsewhere = S.run.env === 'live' && S.run.runner !== 'server' && S.run.device && S.run.device !== DEVICE_ID && Date.now() - (S.run.hb || 0) <= 180e3;
     body = `<p class="st on">⚡ 오토 모드 중 — ${S.run.symbols.map(short).join('·')} · ${TF_NAME[a.tf || '5']}</p>
-      ${elsewhere ? `<p class="dim small">📱 ${esc(S.run.deviceName || '다른 기기')}에서 돌리는 중 — 이 기기는 보기만 해요. 그 기기가 3분 넘게 꺼져 있으면 이 기기가 이어받아요(이 앱이 켜져 있을 때).</p>` : S.run.env === 'live' && S.run.runner !== 'server' ? '<p class="dim small">📱 실전 오토는 이 기기가 돌려요 — 앱을 꺼 두면 멈춰 있다가, 다른 기기가 켜져 있으면 그 기기가 이어받아요.</p>' : ''}
+      ${elsewhere ? `<p class="dim small">📱 ${esc(S.run.deviceName || '다른 기기')}에서 돌리는 중 — 이 기기는 보기만 해요. 그 기기가 3분 넘게 꺼져 있으면 이 기기가 이어받아요(이 앱이 켜져 있을 때).</p>` : S.run.env === 'live' && S.run.runner !== 'server' ? `<p class="dim small">📱 실전 오토는 이 기기가 돌려요 — 앱을 꺼 두면 멈춰 있다가, 다른 기기가 켜져 있으면 그 기기가 이어받아요.</p>${cloud.enabled() ? '' : `<p class="warn" id="dup-warn">${DUP_WARN}</p>`}` : ''}
       <p class="dim">오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + trades.length}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${trades.length}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
       ${S.run.pauseUntil && S.run.pauseUntil > Date.now() ? `<p class="warn" id="brake-on">⏸ 손실 브레이크 — 한국 시간 ${new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16)}까지 새 진입을 쉬어요(열린 포지션 관리는 계속)</p>` : ''}
       <p class="dim">${autoSummary(a)}</p>
@@ -1167,7 +1169,12 @@ async function onTradeClick(e) {
       if (!S.client) { go('keys'); return; }
       const a = S.settings.auto;
       const swap = S.run && S.run.on && (S.run.env || 'paper') !== S.client.env; // 다른 모드 오토가 도는 중
+      // 서버에 로그인 안 한 기기에서 실전 오토: 서버(다른 기기)의 실전 오토와 같은 계좌를 같이 매매할 수 있음 → 경고
+      const soloLive = S.client.env === 'live' && !cloud.enabled();
+      const openPos = soloLive ? (S.positions || []).filter((p) => !(S.run && S.run.trades && S.run.trades[p.symbol])).map((p) => `${short(p.symbol)} ${p.side === 'long' ? '롱' : '숏'}`) : [];
       const ok = await confirmSheet('오토 모드 켜기', [
+        ...(soloLive ? [DUP_WARN] : []),
+        ...(openPos.length ? [`⚠ 지금 바이비트에 열린 포지션이 있어요(${openPos.join('·')}). 다른 곳의 오토가 연 것일 수 있어요.`] : []),
         ...(swap ? [`지금 돌고 있는 ${(S.run.env || 'paper') === 'live' ? '실전' : '모의'} 오토는 멈추고 ${S.client.env === 'live' ? '실전' : '모의'} 오토로 바뀌어요.`] : []),
         `${a.symbols.map(short).join('·')}에서 ${(a.source || 'rule') === 'office' ? '회의 판정' : (a.source || 'rule') === 'both' ? '지표 신호나 회의 판정' : '지표 신호'}이 나오면 자동으로 진입·추가 진입·익절해요.`,
         `하루 최대 ${a.maxTrades}회(한국 시간 0시마다 새로 셈, 오늘 한 횟수는 다시 켜도 이어짐), ${Number(a.hours) > 0 ? `${a.hours}시간 동안` : '끄기 전까지 계속'}. 1차 증거금은 사용 가능 잔고의 ${a.firstPct}%, 배율 ${S.settings.pro.on ? '날씨별(프로)' : `${a.lev}배`}.`,
