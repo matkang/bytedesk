@@ -3,14 +3,14 @@
 //   여러 '바꿔 볼 규칙'(VARIANTS)을 같은 데이터로 비교. 사용: node office_bt.mjs [변형이름...]
 import { readFileSync, readdirSync } from 'node:fs';
 import { meeting } from '../js/analysis.js';
-import { DEFAULTS, marketTrend } from '../js/strategy.js';
-import { ema, rsi } from '../js/ind.js';
+import { DEFAULTS, marketTrend, htfTrend } from '../js/strategy.js';
+import { ema, rsi, atr } from '../js/ind.js';
 
 const DIR = new URL('./bt_data/', import.meta.url);
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json'));
 const D = Object.fromEntries(files.map((f) => { const j = JSON.parse(readFileSync(new URL(f, DIR))); return [j.sym, j]; }));
 const LEV = 20;
-const FEE = 0.055 * 2; // 시장가 수수료 왕복(%, 명목 기준)
+const FEE = process.env.FEE != null ? Number(process.env.FEE) : 0.055 * 2; // 시장가 수수료 왕복(%, 명목 기준)
 const cfg = { ...DEFAULTS.auto, lev: LEV };
 
 // 시각 T까지 닫힌 봉 n개
@@ -52,9 +52,19 @@ function verdicts(sym) {
     const dirTag = m.final === 'long' ? 'LONG' : 'SHORT';
     const agree = ['tech', 'fund', 'issue', 'mood'].filter((k) => tags[k] && tags[k].tag === dirTag).length;
     const r5 = rsi(b5.map((b) => b.c), 14);
+    const c15 = b15.map((b) => b.c);
+    const f20 = ema(c15, 20), f50 = ema(c15, 50);
+    const q = c15.length - 1;
+    const a15 = atr(b15, 14)[q];
+    const a60 = atr(b60, 14)[j];
+    const box = b15.slice(-21, -1);
     out.push({
+      t15: f20[q] > f50[q] && f20[q] > f20[q - 3] ? 'up' : f20[q] < f50[q] && f20[q] < f20[q - 3] ? 'down' : null,
+      a15, a60, hi20: Math.max(...box.map((b) => b.h)), lo20: Math.min(...box.map((b) => b.l)), c15: c15[q],
+      h1s: e20[j] > e50[j] && e20[j] > e20[j - 3] ? 'up' : e20[j] < e50[j] && e20[j] < e20[j - 3] ? 'down' : null,
       i, T, m, px, mkt: marketTrend(bt15),
       h1: e20[j] > e50[j] ? 'up' : 'down',
+      h200: htfTrend(b60),
       h1slope: (e20[j] - e20[j - 3]) / e20[j] * 100,
       agree, rsi: r5[r5.length - 1],
       worries: m.final === 'flat' ? 0 : (tags.safe && tags.safe.text.includes('특별한 위험') ? 0 : (tags.safe ? tags.safe.text.split('. ').filter(Boolean).length : 0)),
@@ -71,13 +81,17 @@ function simulate(sym, vs, v) {
   for (const x of vs) {
     if (x.i <= busyUntil) continue;
     const m = x.m;
-    if (m.final === 'flat' || !m.plan) continue;
-    if (m.conf < (v.minConf ?? 65)) continue;
-    const side = m.final;
+    let side;
+    if (v.side) { side = v.side(x); if (!side) continue; }
+    else {
+      if (m.final === 'flat' || !m.plan) continue;
+      if (m.conf < (v.minConf ?? 65)) continue;
+      side = m.final;
+    }
     if (x.mkt && ((x.mkt === 'up' && side === 'short') || (x.mkt === 'down' && side === 'long'))) continue; // BTC 흐름 반대
     if (v.filter && !v.filter(x, side)) continue;
     const entry = x.px;
-    const slD = Math.abs(m.plan.sl - entry) * (v.slMul || 1);
+    const slD = (v.sl60 ? v.sl60 * x.a60 : v.side || v.slAtr ? (v.slAtr || 1.5) * x.a15 : Math.abs(m.plan.sl - entry)) * (v.slMul || 1);
     const rr = v.rr ?? 2;
     const dir = side === 'long' ? 1 : -1;
     const sl = entry - dir * slD;
@@ -128,6 +142,34 @@ export const VARIANTS = {
   '손절1.3배': { slMul: 1.3 },
   '6시간제한': { maxBars: 72 },
   'h1+RSI': { filter: (x, s) => (s === 'long' ? x.h1 === 'up' && x.rsi < 65 : x.h1 === 'down' && x.rsi > 35) },
+  '큰추세(1h200)': { filter: (x, s) => x.h200 === (s === 'long' ? 'up' : 'down') },
+  'agree3+큰추세': { filter: (x, s) => x.agree >= 3 && x.h200 === (s === 'long' ? 'up' : 'down') },
+  'agree3+h1': { filter: (x, s) => x.agree >= 3 && x.h1 === (s === 'long' ? 'up' : 'down') },
+  'agree3+걱정≤1': { filter: (x) => x.agree >= 3 && x.worries <= 1 },
+  'agree3+손절1.3': { slMul: 1.3, filter: (x) => x.agree >= 3 },
+  'a3+추세+손절1.3': { slMul: 1.3, filter: (x, s) => x.agree >= 3 && x.h200 === (s === 'long' ? 'up' : 'down') },
+  'a3+h1+걱정≤1': { filter: (x, s) => x.agree >= 3 && x.worries <= 1 && x.h1 === (s === 'long' ? 'up' : 'down') },
+  // ── 구조 바꾸기: 큰 추세 방향으로만, 눌림에서 진입 ──
+  '추세눌림': { side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
+  '추세눌림(1h)': { side: (x) => (x.h1s === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.rsi > 60 ? 'short' : null) },
+  '추세돌파': { side: (x) => (x.h1s === 'up' && x.c15 > x.hi20 ? 'long' : x.h1s === 'down' && x.c15 < x.lo20 ? 'short' : null) },
+  '회의+추세일치': { filter: (x, s) => x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') },
+  '회의+추세+눌림': { filter: (x, s) => x.h1s === (s === 'long' ? 'up' : 'down') && (s === 'long' ? x.rsi < 50 : x.rsi > 50) },
+  '회의ATR손절': { slAtr: 1.5 },
+  '회의+1h손절': { sl60: 1.5 },
+  '눌림35손절2': { slAtr: 2, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 35 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 65 ? 'short' : null) },
+  '눌림35+강추세': { side: (x) => (Math.abs(x.h1slope) < 0.15 ? null : x.h1s === 'up' && x.t15 === 'up' && x.rsi < 35 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 65 ? 'short' : null) },
+  '눌림40+강추세': { side: (x) => (Math.abs(x.h1slope) < 0.15 ? null : x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
+  '회의∩눌림40': { filter: (x, s) => x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') && (s === 'long' ? x.rsi < 40 : x.rsi > 60) },
+  '눌림35': { side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 35 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 65 ? 'short' : null) },
+  '눌림45': { side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 45 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 55 ? 'short' : null) },
+  '눌림40손절1.2': { slAtr: 1.2, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
+  '눌림40손절2': { slAtr: 2, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
+  '눌림40rr1.5': { rr: 1.5, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
+  '눌림40rr3': { rr: 3, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
+  'a3+1h손절': { sl60: 1.5, filter: (x) => x.agree >= 3 },
+  '추세눌림+1h손절': { sl60: 1.5, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
+  '회의추세+1h손절': { sl60: 1.5, filter: (x, s) => x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') },
 };
 
 const want = process.argv.slice(2);
@@ -141,5 +183,18 @@ for (const [name, v] of Object.entries(V)) {
   const all = Object.keys(D).flatMap((s) => simulate(s, pre[s], v));
   const s = stats(all);
   const L = stats(all.filter((t) => t.side === 'long')), S2 = stats(all.filter((t) => t.side === 'short'));
-  console.log(name.padEnd(14), String(s.n).padStart(4), String(s.win).padStart(6), String(s.avgRoe).padStart(8), String(s.pf).padStart(5), String(s.eq).padStart(10), String(s.hrs).padStart(8), `| ${L.n}/${L.win ?? '-'}`, `${S2.n}/${S2.win ?? '-'}`);
+  // 구간: 옆걸음(~8/15) · 오름(~10/4) · 폭락(10/4~)
+  const P = [Date.UTC(2026, 7, 15), Date.UTC(2026, 9, 4)];
+  const per = [all.filter((t) => t.at < P[0]), all.filter((t) => t.at >= P[0] && t.at < P[1]), all.filter((t) => t.at >= P[1])].map((a) => { const x = stats(a); return `${x.n}/${x.win ?? '-'}%/PF${x.pf ?? '-'}`; });
+  const LP = stats(all.filter((t) => t.side === 'long')).pf;
+  console.log(name.padEnd(14), String(s.n).padStart(4), String(s.win).padStart(6), String(s.avgRoe).padStart(8), String(s.pf).padStart(5), String(s.eq).padStart(10), String(s.hrs).padStart(8), `| L ${L.n}/${L.win ?? '-'}/PF${LP ?? '-'}`, `S ${S2.n}/${S2.win ?? '-'}`, `| 옆 ${per[0]} 오름 ${per[1]} 폭락 ${per[2]}`);
+}
+
+// 최근 N일만(실제 기록과 맞춰 보기): LAST=30 node office_bt.mjs base
+if (process.env.LAST) {
+  const from = Date.now() - Number(process.env.LAST) * 86400e3;
+  for (const [name, v] of Object.entries(V)) {
+    const all = Object.keys(D).flatMap((s) => simulate(s, pre[s], v)).filter((t) => t.at >= from);
+    for (const side of ['long', 'short']) { const x = stats(all.filter((t) => t.side === side)); console.log(`최근${process.env.LAST}일`, name, side, JSON.stringify(x)); }
+  }
 }
