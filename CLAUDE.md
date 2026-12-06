@@ -37,6 +37,7 @@
 - 한 isolate 안에서 tick·act·watch는 `serial()`로 하나씩(앱 모듈의 전역 상태 `S`를 같이 쓰기 때문).
 
 ## 배포 순서(앱을 바꿀 때마다)
+- 형 지시(2026-12-06): 앱을 바꾸면 **묻지 말고 항상 바로 배포**(아래 순서 끝까지).
 1. `js/app.js`의 `VERSION`과 `sw.js` 캐시 이름을 같이 올림(`grep -rl "x.y.z" js sw.js index.html | xargs sed -i 's/x.y.z/x.y.w/g'`).
 2. 테스트 → 커밋.
 3. 그 커밋 해시를 `server.json`에 적고 한 번 더 커밋 → push.
