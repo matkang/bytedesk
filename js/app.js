@@ -16,13 +16,13 @@ import * as cloud from './cloud.js';
 import * as kv from './keyvault.js';
 import * as sfx from './sfx.js';
 import * as act from './actions.js';
-import { COINS, short, analyze, staffLines, WEATHER, merge, tpPrice, fixedSlPrice, RULES } from './strategy.js';
+import { COINS, short, analyze, staffLines, WEATHER, merge, tpPrice, fixedSlPrice, RULES, LIMITS } from './strategy.js';
 import { createChart, fmtPrice, LINES } from './chart.js';
 import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.3.3';
+const VERSION = '3.3.4';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1648,7 +1648,7 @@ const RENDER = {
         ${num('f-tpatr', 'ATR 익절', a.tpAtr, 0.3, 20, 0.1, '× ATR')}
         ${num('f-risk', '한 번 손절에 잃는 돈', a.riskPct, 0.1, 10, 0.1, '% 잔고')}</section>
       <section class="card"><div class="card-h"><b>기본</b></div>
-        ${num('f-lev', '배율', a.lev, 1, 100, 1, '배')}
+        ${num('f-lev', `배율${a.lev > LIMITS.maxLev ? ` (실전은 ${LIMITS.maxLev}배까지만 — 모의만 ${a.lev}배)` : ''}`, a.lev, 1, 100, 1, '배')}
         ${num('f-first', '1차 증거금', a.firstPct, 1, 50, 1, '% 잔고')}
         ${num('f-tp', '익절', a.tpPct, 1, 200, 1, '% 수익')}
         ${num('f-slpct', '손절', a.slPct || 0, 0, 99, 1, '% 손실')}
@@ -1815,7 +1815,7 @@ const RENDER = {
     if (!B.syms) B.syms = [...a.symbols];
     el.innerHTML = `<section class="card"><div class="card-h"><b>백테스트 조건</b></div>
       <span class="lbl">봉</span><div class="seg">${[['5', '5분봉'], ['15', '15분봉'], ['60', '1시간봉']].map(([v, l]) => `<button type="button" data-btf="${v}" class="${B.tf === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <span class="lbl">기간</span><div class="seg">${(B.tf === '5' ? [[30, '1개월'], [90, '3개월'], [180, '6개월']] : [[90, '3개월'], [180, '6개월'], [365, '1년'], [730, '2년']]).map(([v, l]) => `<button type="button" data-bdays="${v}" class="${B.days === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <span class="lbl">기간</span><div class="seg">${(B.tf === '5' ? [[30, '1개월'], [90, '3개월'], [180, '6개월']] : [[30, '1개월'], [90, '3개월'], [180, '6개월'], [365, '1년'], [730, '2년']]).map(([v, l]) => `<button type="button" data-bdays="${v}" class="${B.days === v ? 'on' : ''}">${l}</button>`).join('')}</div>
       <span class="lbl">코인</span><div class="chips">${COINS.map((c) => `<button type="button" class="chip ${B.syms.includes(c) ? 'on' : ''}" data-bsym="${c}">${short(c)}</button>`).join('')}</div>
       <label class="field"><span>시작 금액</span><input type="number" id="bt-start" value="${B.start}" min="100" step="100" inputmode="decimal"><em>USDT</em></label>
       <p class="dim small">지금 오토 설정: ${autoSummary(a)}</p>
@@ -2269,8 +2269,11 @@ async function runBacktest(mode) {
   B.busy = true; B.view = null; RENDER.backtest();
   try {
     const data = {};
+    // 지표 준비용 봉(약 260봉)을 기간 앞에 더 받고, 매매는 고른 기간 안에서만(1개월처럼 짧은 기간도 기간 전체를 시험)
+    const warm = Math.ceil((260 * bt.TF_MS[B.tf]) / 86400e3);
+    const fromT = Date.now() - B.days * 86400e3;
     for (const [i, sym] of B.syms.entries()) {
-      const d = await btData(sym, B.tf, B.days, i, B.syms.length);
+      const d = await btData(sym, B.tf, B.days + warm, i, B.syms.length);
       if (d.bars.length < 300) { toast(`${short(sym)} 과거 차트가 너무 짧아 빼요`); continue; }
       btProg(`지표 계산 중 ${short(sym)}…`); await tick0();
       data[sym] = { bars: d.bars, fund: d.fund, P: bt.prepare(d.bars, B.tf), inst: await S.market.instrument(sym) };
@@ -2283,19 +2286,19 @@ async function runBacktest(mode) {
     for (const [i, v] of list.entries()) {
       btProg(`시뮬레이션 ${i + 1}/${list.length} — ${v.name}`); await tick0();
       const pro = v.noPro ? { ...S.settings.pro, on: false } : S.settings.pro; // 배율을 정한 설정은 프로 모드(날씨별 배율)를 끄고 돌림
-      let r = bt.simulate(data, v.cfg, pro, { start: B.start, tf: B.tf, fine });
+      let r = bt.simulate(data, v.cfg, pro, { start: B.start, tf: B.tf, fine, from: fromT });
       // 한 봉 안에서 익절·손절이 겹친 봉은 1분봉을 받아 실제 순서로 다시 계산(경로가 바뀌면 새 겹침이 생겨 몇 번 반복)
       for (let pass = 0; pass < 6 && r.ambig.length; pass += 1) {
         await btFetchFine(r.ambig, B.tf, fine, `${v.name} · `);
-        r = bt.simulate(data, v.cfg, pro, { start: B.start, tf: B.tf, fine });
+        r = bt.simulate(data, v.cfg, pro, { start: B.start, tf: B.tf, fine, from: fromT });
       }
       runs.push({ ...v, r });
     }
     const all = Object.values(data).map((x) => x.bars);
-    const from = Math.min(...all.map((b) => b[0].t));
+    const from = Math.max(fromT, Math.min(...all.map((b) => b[0].t)));
     const to = Math.max(...all.map((b) => b[b.length - 1].t));
     B.view = { runs, pick: 0, tf: B.tf, days: B.days, syms: Object.keys(data), from, to };
-    btProg(`끝 — ${new Date(from).toLocaleDateString('ko-KR')} ~ ${new Date(to).toLocaleDateString('ko-KR')} · ${Object.keys(data).map(short).join('·')} · ${TF_NAME[B.tf]} ${all.reduce((s, b) => s + b.length, 0).toLocaleString()}개`);
+    btProg(`끝 — ${new Date(from).toLocaleDateString('ko-KR')} ~ ${new Date(to).toLocaleDateString('ko-KR')} · ${Object.keys(data).map(short).join('·')} · ${TF_NAME[B.tf]} ${all.reduce((s, b) => s + b.filter((x) => x.t >= from).length, 0).toLocaleString()}개`);
   } catch (e) {
     btProg(`실패: ${bybit.explain(e)}`);
     toast(bybit.explain(e), true);

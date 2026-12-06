@@ -121,10 +121,10 @@ with sync_playwright() as pw:
     ff(pg, 20); pg.wait_for_timeout(4000)
     t = (idb(pg, 'run')['trades'] or {}).get('BTCUSDT', {})
     check('B15 5분봉이 안 닫혀도 1분 주기 회의로 진입', t.get('src') == 'office', json.dumps(t)[:100] + str(logs(pg)[:2]))
-    meets0 = sum(1 for l in logs(pg) if l.startswith('[회의]') and 'SHORT' in l)
+    meets0 = sum(1 for l in logs(pg) if l.startswith('[회의]') and '숏 진입' in l)  # 같은 판정 말은 10분에 한 번만 남아서 진입 기록으로 셈
     m.price('BTCUSDT', round(ppos(pg)['tp'] - 5, 1)); pg.wait_for_timeout(1200)
     ff(pg, 65); pg.wait_for_timeout(2000); ff(pg, 65); pg.wait_for_timeout(4000)
-    meets1 = sum(1 for l in logs(pg) if l.startswith('[회의]') and 'SHORT' in l)
+    meets1 = sum(1 for l in logs(pg) if l.startswith('[회의]') and '숏 진입' in l)
     check('B16 1분 뒤 다시 회의 → 다시 진입', meets1 > meets0 and ppos(pg), f'{meets0}→{meets1} ' + str(logs(pg)[:8]))
     check('B17 오류 없음', not errs, str(errs[:2]))
     b.close()

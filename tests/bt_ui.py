@@ -91,6 +91,14 @@ with sync_playwright() as pw:
     check('T20 최대 조건(5분봉 6개월·5코인·8설정)도 끝남', ok and '끝' in txt(pg, '#bt-prog') and len(pg.query_selector_all('.bt-cmp tbody tr')) == 10, f'{time.time() - t0:.0f}초 · {txt(pg, "#bt-prog")}')
     pg.click('[data-btf="15"]'); pg.click('[data-bdays="730"]'); t0 = time.time(); pg.click('[data-act=btrun]'); ok = wait_done(pg, 240)
     check('T21 15분봉 2년·5코인', ok and '끝' in txt(pg, '#bt-prog') and '70,0' in txt(pg, '#bt-prog') or '350,' in txt(pg, '#bt-prog'), f'{time.time() - t0:.0f}초 · {txt(pg, "#bt-prog")}')
+    # 1개월(3.3.4): 1시간봉에도 1개월 · 지표 준비 봉은 앞에 더 받고 매매·표시는 고른 한 달만
+    pg.click('[data-btf="60"]'); pg.wait_for_timeout(200)
+    check('T21b 1시간봉 기간에 1개월', pg.query_selector('[data-bdays="30"]') is not None and pg.query_selector('[data-bdays="730"]') is not None)
+    pg.click('[data-bdays="30"]'); t0 = time.time(); pg.click('[data-act=btrun]'); ok = wait_done(pg, 240)
+    prog = txt(pg, '#bt-prog'); import re as _re
+    nb = int(_re.search(r'1시간봉 ([0-9,]+)개', prog).group(1).replace(',', '')) if _re.search(r'1시간봉 ([0-9,]+)개', prog) else 0
+    check('T21c 1시간봉 1개월 백테스트 끝남 · 한 달 치 봉만 셈(코인당 약 720개)', ok and '끝' in prog and 5 * 700 <= nb <= 5 * 730 and '1개월' in txt(pg, '#bt-detail'), f'{nb} · {prog}')
+    pg.click('[data-btf="15"]'); pg.wait_for_timeout(200)
     # 진입 규칙 7가지 비교 → 돌파 20봉 적용
     pg.click('[data-bdays="365"]') if pg.query_selector('[data-bdays="365"]') else None
     pg.click('[data-act=btrules]'); ok = wait_done(pg, 300)

@@ -39,7 +39,15 @@ export async function loadSaved() {
 export async function saveSettings() { await store.set('settings', S.settings); emit('settings'); }
 export async function saveRun() { await store.set('run', S.run); emit('run'); }
 
+// 같은 말(숫자만 다른 것 포함)이 10분 안에 또 나오면 안 남김 — 1분마다 하는 회의의 '진입 안 함' 같은 말이 기록 300줄을 1시간 만에 채워
+// 진입·종료 같은 중요한 기록이 금방 밀려나던 문제. 알림·오류·진입·종료(info·signal 아닌 것)는 늘 남김
+const DEDUP_MS = 10 * 60e3;
+const shape = (t) => String(t).replace(/[0-9][0-9.,]*/g, '#');
 export async function log(kind, sym, text) {
+  if (kind === 'info' || kind === 'signal') {
+    const k = shape(text); const now = Date.now();
+    for (const l of S.logs) { if (now - l.t > DEDUP_MS) break; if (l.sym === sym && l.kind === kind && shape(l.text) === k) return; }
+  }
   S.logs.unshift({ t: Date.now(), kind, sym, text });
   if (S.logs.length > 300) S.logs.length = 300;
   emit('log');

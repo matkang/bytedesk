@@ -2,7 +2,7 @@
 // 이 앱이 연 매매만 관리한다(직접 연 포지션은 건드리지 않음). 한 기기에서 탭 하나만 돌도록 Web Locks로 잠근다.
 import { S, emit, log, saveRun, posOf, unit, tagTrade } from './state.js';
 import { explain, roundStep } from './bybit.js';
-import { analyze, entryPlan, tpPrice, autoSlPrice, fixedSlPrice, dcaDue, short, needsHtf, htfTrend, atrExits, marketTrend, firstPctFor, webPlan, webWant } from './strategy.js';
+import { analyze, entryPlan, tpPrice, autoSlPrice, fixedSlPrice, dcaDue, short, needsHtf, htfTrend, atrExits, marketTrend, firstPctFor, webPlan, webWant, LIMITS } from './strategy.js';
 
 let refreshFn = async () => {};
 let meetingFn = null;
@@ -303,8 +303,9 @@ function levFor(sym) {
   const a = S.settings.auto;
   const pro = S.settings.pro;
   const an = S.analysis[sym];
-  if (pro.on && an) return pro.levByWeather[an.weather.tier] || a.lev;
-  return a.lev;
+  const lev = pro.on && an ? (pro.levByWeather[an.weather.tier] || a.lev) : a.lev;
+  // 실전은 LIMITS.maxLev(30배)까지 — 서버 안전장치가 바이비트 배율만 30배로 낮추면 수량·익절·손절은 더 큰 배율로 계산돼 증거금이 설정보다 커지던 문제(모의는 설정 그대로)
+  return S.client && S.client.env !== 'paper' ? Math.min(lev, LIMITS.maxLev) : lev;
 }
 
 const waitTick = new Set(); // 실시간 가격을 아직 못 받아 판단을 미룬 코인

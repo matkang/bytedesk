@@ -135,10 +135,11 @@ const floorStep = (q, step) => Math.floor(q / step + 1e-9) * step;
 
 // ── 시뮬레이션 ────────────────────────────────────────────────
 // data: { sym: { bars, P, fund, inst } }  cfg = 오토 설정, pro = 프로 모드 설정
-export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = signalAt, fine = null } = {}) {
+// from: 이 시각부터 매매(그 앞 봉은 지표 준비용으로만 씀)
+export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = signalAt, fine = null, from = 0 } = {}) {
   const syms = Object.keys(data);
   const ms = TF_MS[tf];
-  const times = [...new Set(syms.flatMap((s) => data[s].bars.map((b) => b.t)))].sort((a, b) => a - b);
+  const times = [...new Set(syms.flatMap((s) => data[s].bars.map((b) => b.t)))].filter((t) => t >= from).sort((a, b) => a - b);
   const idx = {};
   const fptr = {};
   for (const s of syms) { idx[s] = new Map(data[s].bars.map((b, i) => [b.t, i])); fptr[s] = 0; }
