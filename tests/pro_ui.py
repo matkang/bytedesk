@@ -176,7 +176,7 @@ with sync_playwright() as pw:
     op = [l for l in logs(pg) if '1차 진입' in l]
     check('W1 신호 → 거미줄 1/10칸만 먼저 진입', p1 and w.get('n') == 10 and w.get('done') == 1 and abs(p1['size'] - w['slice']) < 1e-9 and op and '거미줄 1/10칸 먼저' in op[0], (op[:1], w))
     an_storm = op and '폭풍이라 30% 줄임' in op[0]
-    margin = float(op[0].split('증거금 ')[1].split(' ')[0]) if op else 0
+    margin = float(op[0].split('다 채우면 ')[1].split(' ')[0]) if op else 0
     check('W2 폭풍이면 1차 증거금 30% 줄임(잔고 10,000 × 10% × 0.7 ≈ 700)', an_storm and abs(margin - 700) < 25, op[:1])
     check('W3 오토 카드에 거미줄 1/10칸', '거미줄 1/10칸' in txt(pg, '#autocard'), txt(pg, '#autocard')[:200])
     # 2.5칸만큼 밀림 → 15초 점검에 3칸까지
