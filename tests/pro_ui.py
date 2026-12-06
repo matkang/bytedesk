@@ -213,6 +213,8 @@ with sync_playwright() as pw:
         check('E10 https 링크만(javascript: 링크는 빼고) · 제목의 태그는 글자로', links == ['https://example.com/a'] and '<b>나쁜</b>' in ev, str(links))
         deb = txt(pg, '.evmodal .ev-debate')
         check('E11 토론 결론(매수·매도 근거, 이모티콘·BULL·BEAR 글자 없음)', '매수 근거' in deb and '매도 근거' in deb and 'BULL' not in deb and 'BEAR' not in deb and '🐂' not in deb and '🐻' not in deb, deb[:120])
+        secs = pg.eval_on_selector_all('.evmodal .ev-sec', 'els => els.map(e => e.textContent)')
+        check('E11b 토론 결론이 맨 위(차트·뉴스 근거보다 먼저)', len(secs) == 3 and '토론 결론' in secs[0] and '차트 근거' in secs[1] and '뉴스 근거' in secs[2], str(secs))
         pg.click('.evmodal [data-evx]'); pg.wait_for_timeout(400)
         check('E12 × 누르면 닫힘', pg.query_selector('.evmodal:not([hidden])') is None)
     check('E13 오류 없음', not errs, str(errs[:2]))
