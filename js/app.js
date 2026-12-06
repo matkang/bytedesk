@@ -1261,6 +1261,91 @@ function gaugeSvg(pct, big = false) {
     <rect x="${cx - 7}" y="${cy - 7}" width="14" height="14" fill="#f5c842" stroke="#0b0b18" stroke-width="2"/></svg>`;
 }
 
+// '프로 모드 한눈에': 일반 오토와 비교하는 창(숫자가 올라가고 막대가 차는 그림). 숫자는 이 앱 백테스트·설정 그대로
+function proIntro() {
+  let m = $('#pro-intro');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'pro-intro';
+    m.className = 'pmodal';
+    m.setAttribute('role', 'dialog');
+    m.setAttribute('aria-modal', 'true');
+    m.hidden = true;
+    document.body.appendChild(m);
+    m.addEventListener('click', (e) => {
+      if (e.target === m || e.target.closest('[data-pm="close"]')) { m.hidden = true; return; }
+      if (e.target.closest('[data-pm="replay"]')) { pmPlay(m); return; }
+      if (e.target.closest('[data-pm="toggles"]')) {
+        m.hidden = true;
+        if (location.hash !== '#pro') go('pro');
+        setTimeout(() => { // 첫 켬/끔 카드로 — 위에 붙어 있는 막대(topbar)에 가리지 않게
+          const f = document.querySelector('#pro-body .pro-f'); const tb = $('#topbar');
+          if (f) window.scrollTo({ top: f.getBoundingClientRect().top + window.scrollY - (tb ? tb.getBoundingClientRect().height : 0) - 8, behavior: 'smooth' });
+        }, 60);
+      }
+    });
+  }
+  const p = S.settings.pro;
+  const cut = Math.max(0, Math.min(90, Number(p.stormFirstCut) || 0));
+  const n = p.webN || 10;
+  const st = (k) => `<i class="pm-st${p[k] ? ' on' : ''}">${p[k] ? '켬' : '끔'}</i>`;
+  const num = (to, suf) => `<b class="pm-num" data-to="${to}" data-suf="${suf}">${to}${suf}</b>`;
+  const bars = (a, b, max) => `<div class="pm-bars">
+      <span>일반</span><i class="pm-bar"><u data-w="${((a / max) * 100).toFixed(1)}"></u></i><em>${a}</em>
+      <span>프로</span><i class="pm-bar pro"><u data-w="${((b / max) * 100).toFixed(1)}"></u></i><em class="pro">${b}</em></div>`;
+  const tile = (t, txt, w, storm) => `<div class="${storm ? 'storm' : ''}"><span class="ic">${WEATHER[t].icon}</span><b>${WEATHER[t].name}</b>
+      <small class="${storm && p.stormOn ? 'cut' : ''}">${txt}</small><i class="pm-bar${storm && p.stormOn ? ' pro' : ''}"><u data-w="${w}"></u></i></div>`;
+  m.innerHTML = `<div class="pm-card">
+    <h3 class="pm-t">프로 모드 한눈에</h3>
+    <p class="pm-sub">일반 오토 모드와 비교</p>
+    <section class="pm-box gold" data-pf="addSpeed"><div class="pm-h">추가 진입 속도 조절 ${st('addSpeed')}</div>
+      <div class="pm-big">${num(2, '배')}<span>빠른 추가 진입</span></div>
+      ${bars(100, 200, 200)}
+      <small>BTC 15분 흐름이 내 포지션과 같은 방향일 때만 간격 절반 · 176일 백테스트 손익비 0.97 → 0.95(조금 손해라 기본은 꺼짐)</small></section>
+    <div class="pm-2">
+      <section class="pm-box green" data-pf="stormOn"><div class="pm-h">폭풍 비중 줄임 ${st('stormOn')}</div>
+        <div class="pm-big">${num(cut, '%↓')}<span>폭풍 때 1차 비중</span></div>
+        ${bars(100, 100 - cut, 100)}
+        <small>176일 백테스트(규칙 진입) 손익비 차이 ±0.03 안</small></section>
+      <section class="pm-box green" data-pf="web"><div class="pm-h">거미줄 진입 ${st('web')}</div>
+        <div class="pm-big">${num(n, '칸')}<span>나눠 진입</span></div>
+        ${bars(1, n, n)}
+        <small>5분 지나면 평단에 유리할 때만 다 채움 · 백테스트 평단 0.11% 유리</small></section>
+    </div>
+    <section class="pm-wx"><b>날씨 따라 알아서</b>
+      <div class="pm-tiles">${tile('clear', '평소대로', 100)}${tile('cloudy', '평소대로', 100)}${p.stormOn ? tile('storm', `1차 ${cut}% 줄임↓`, 100 - cut, true) : tile('storm', '평소대로<br>(줄임 꺼짐)', 100, true)}</div></section>
+    <button type="button" class="pm-tog" data-pm="toggles">기능마다 켜고 끄기</button>
+    <div class="pm-btns"><button type="button" class="pm-replay" data-pm="replay">다시 보기</button><button type="button" class="pm-close" data-pm="close">닫기</button></div>
+  </div>`;
+  // 막대 길이는 글자 속 style="…"로 못 넣음(보안 설정 CSP가 막음) → 여기서 직접
+  m.querySelectorAll('u[data-w]').forEach((u) => u.style.setProperty('--w', `${u.dataset.w}%`));
+  m.hidden = false;
+  m.scrollTop = 0;
+  pmPlay(m);
+}
+// 숫자 0부터 올라가기 + 막대 차기(움직임 줄이기 설정이면 바로 끝 모습)
+let pmRun = 0;
+function pmPlay(m) {
+  const card = m.querySelector('.pm-card');
+  const nums = [...m.querySelectorAll('.pm-num')];
+  const done = () => nums.forEach((b) => { b.textContent = `${b.dataset.to}${b.dataset.suf}`; });
+  const id = (pmRun += 1);
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { card.classList.add('pm-go'); done(); return; }
+  // 막대를 움직임 없이 0으로 되돌린 걸 브라우저가 먼저 계산하게(안 그러면 차 있던 데서 다시 차는 척만 함)
+  card.classList.add('pm-reset'); card.classList.remove('pm-go');
+  void card.offsetWidth;
+  card.classList.remove('pm-reset'); card.classList.add('pm-go');
+  const t0 = performance.now(); const dur = 900;
+  const step = (t) => {
+    if (id !== pmRun) return; // 다시 보기를 눌러 새로 시작함
+    if (m.hidden) { done(); return; }
+    const f = Math.min(1, Math.max(0, (t - t0) / dur)); const e = 1 - (1 - f) ** 3;
+    nums.forEach((b) => { b.textContent = `${Math.round(Number(b.dataset.to) * e)}${b.dataset.suf}`; });
+    if (f < 1) requestAnimationFrame(step); else done();
+  };
+  requestAnimationFrame(step);
+}
+
 function screenBody(name) { return $(`#${name}-body`); }
 
 const RENDER = {
@@ -1898,6 +1983,7 @@ const RENDER = {
     const lv = p.levByWeather || {};
     const openN = Object.keys((S.run && S.run.on && S.run.trades) || {}).length;
     el.innerHTML = `
+      <button type="button" class="pro-what" data-act="prowhat"><span>프로 모드란?</span><b>일반 오토와 한눈에 비교 ▸</b></button>
       <section class="card pro-gain"><div class="card-h"><b>🕸 거미줄로 본 이득</b></div>
         ${ws && ws.n ? `<div class="big" id="web-gain">${usd(ws.gain, true)}</div>
           <p class="dim small">거미줄 진입 ${ws.n}번 · 10칸 다 채움 ${ws.full}번 — 첫 가격에 한 번에 들어갔을 때보다 싸게(롱)·비싸게(숏) 산 만큼이에요. 끝난 손익이 아니라 들어간 가격 차이예요.</p>`
@@ -1937,6 +2023,7 @@ const RENDER = {
     el.onclick = async (e) => {
       const g = e.target.closest('[data-go]');
       if (g) { go(g.dataset.go); return; }
+      if (e.target.closest('[data-act="prowhat"]')) { proIntro(); return; }
       const cut = e.target.closest('[data-cut]');
       if (cut) {
         S.settings.pro = { ...S.settings.pro, stormFirstCut: Number(cut.dataset.cut) };

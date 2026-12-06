@@ -19,6 +19,7 @@ def logs(pg): return [l['text'] for l in (idb(pg, 'logs') or [])]
 def ppos(pg, sym='BTCUSDT'): return (idb(pg, 'paper') or {'pos': {}})['pos'].get(sym)
 def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
 def txt(pg, sel): return pg.inner_text(sel) if pg.query_selector(sel) else ''
+def location_hash(pg): return pg.evaluate('() => location.hash')
 H = {'access-control-allow-origin': '*', 'content-type': 'application/json'}
 NEWS = {'ok': True, 'items': [
     {'title': '비트코인, 9만 달러 다시 넘봐', 'src': '코인데스크', 'link': 'https://example.com/a', 'at': 0},
@@ -107,6 +108,27 @@ with sync_playwright() as pw:
     check('R15 오토 설정 저장해도 거미줄·폭풍·멀티 켬/끔 유지', p['web'] is True and p['stormOn'] is True and p['multi'] is False and p['stormFirstCut'] == 50, json.dumps(p)[:200])
     pg.reload(); pg.wait_for_timeout(1500); pg.goto(URL + '#pro'); pg.wait_for_timeout(800)
     check('R16 다시 열어도 그대로(폭풍·거미줄 켬, 멀티 끔 → 2/4)', txt(pg, '#pro-n') == '2/4' and pg.query_selector('[data-pro="web"].on') and pg.query_selector('[data-pro="stormOn"].on') and not pg.query_selector('[data-pro="multi"].on'), txt(pg, '#pro-n'))
+    # 프로 모드 한눈에(일반 오토와 비교 창)
+    pg.click('[data-act="prowhat"]'); pg.wait_for_timeout(200)
+    ff(pg, 2)
+    pm = txt(pg, '#pro-intro')
+    nums = pg.eval_on_selector_all('#pro-intro .pm-num', 'els => els.map(e => e.textContent)')
+    check('R18 "프로 모드란?" → 한눈에 비교 창(제목·일반 오토와 비교)', pg.query_selector('#pro-intro:not([hidden])') is not None and '프로 모드 한눈에' in pm and '일반 오토 모드와 비교' in pm, pm[:80])
+    check('R19 숫자는 지금 설정 그대로(속도 2배 · 폭풍 50%↓ · 거미줄 10칸) · 일반/프로 막대', nums == ['2배', '50%↓', '10칸'] and len(pg.query_selector_all('#pro-intro .pm-bar')) == 9, str(nums))
+    check('R20 백테스트 숫자 정직하게(0.97 → 0.95 조금 손해 · ±0.03 · 평단 0.11%)', '0.97 → 0.95' in pm and '±0.03' in pm and '0.11%' in pm)
+    st = pg.eval_on_selector_all('#pro-intro .pm-st', 'els => els.map(e => e.textContent)')
+    check('R21 기능마다 켬/끔 표시(속도 끔 · 폭풍 켬 · 거미줄 켬) · 날씨: 폭풍만 1차 50% 줄임', st == ['끔', '켬', '켬'] and '1차 50% 줄임' in txt(pg, '#pro-intro .pm-tiles .storm') and txt(pg, '#pro-intro .pm-tiles').count('평소대로') == 2, str(st))
+    pg.click('#pro-intro [data-pm="replay"]'); pg.wait_for_timeout(50)
+    w0 = pg.evaluate("() => parseFloat(getComputedStyle(document.querySelector('#pro-intro .pm-box.gold .pm-bar.pro u')).width)")
+    ff(pg, 2); pg.wait_for_timeout(1000)
+    w1 = pg.evaluate("() => parseFloat(getComputedStyle(document.querySelector('#pro-intro .pm-box.gold .pm-bar.pro u')).width)")
+    n1 = pg.eval_on_selector_all('#pro-intro .pm-num', 'els => els.map(e => e.textContent)')
+    check('R22 다시 보기 → 막대가 처음부터 다시 차고 숫자도 끝까지', w0 < w1 and n1 == ['2배', '50%↓', '10칸'], f'{w0} → {w1} {n1}')
+    pg.click('#pro-intro [data-pm="toggles"]'); pg.wait_for_timeout(800)
+    check('R23 기능마다 켜고 끄기 → 창 닫히고 켬/끔 카드로', pg.query_selector('#pro-intro:not([hidden])') is None and location_hash(pg) == '#pro')
+    pg.click('[data-act="prowhat"]'); pg.wait_for_timeout(300)
+    pg.click('#pro-intro [data-pm="close"]'); pg.wait_for_timeout(300)
+    check('R24 닫기', pg.query_selector('#pro-intro:not([hidden])') is None)
     check('R17 오류 없음', not errs, str(errs[:2]))
     ctx.close()
 
