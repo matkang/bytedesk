@@ -12,6 +12,8 @@ let lockRelease = null;
 let wake = null;
 const chains = {};
 let timer = null;
+// 실행 시간 끝났는지(실행 시간 0 = 끄기 전까지 계속 → until 0)
+const timeUp = () => !!(S.run && S.run.until > 0 && Date.now() > S.run.until);
 let active = true; // 기기 연동에서 '보기 기기'면 false — 판단·주문을 하지 않음
 
 // ── 실전 오토는 한 기기만: 켠 기기(run.device)가 1분마다 살아 있다는 표시(run.hb)를 남기고,
@@ -135,13 +137,14 @@ export async function start(opts) {
     try { await refreshFn(); } catch { /* 무시 */ }
     for (const [sym, t] of Object.entries(S.run.trades)) if (posOf(sym)) carried[sym] = t;
   }
+  const hours = Number(opts.hours ?? a.hours) || 0;
   const today = kstDay();
   const countToday = S.run && S.run.day === today && S.run.env === S.client.env ? (S.run.count || 0) : 0; // 오늘 이미 한 횟수
   S.run = {
     on: true,
     day: today,
     startedAt: Date.now(),
-    until: Date.now() + (opts.hours ?? a.hours) * 3600e3,
+    until: hours > 0 ? Date.now() + hours * 3600e3 : 0, // 0 = 끄기 전까지 계속
     maxTrades: opts.maxTrades ?? a.maxTrades,
     symbols: (opts.symbols || a.symbols).slice(0, a.maxSymbols),
     count: countToday,
@@ -152,7 +155,7 @@ export async function start(opts) {
   // 이미 열려 있는 포지션은 내 매매가 아님 — 건드리지 않음
   await saveRun();
   await keepAwake();
-  log('info', null, `오토 모드 시작 — ${S.run.symbols.map(short).join('·')}, 하루 최대 ${S.run.maxTrades}회${countToday ? `(오늘 ${countToday}회 함)` : ''}, ${opts.hours ?? a.hours}시간${Object.keys(carried).length ? ` · 이전 오토 포지션 ${Object.keys(carried).map(short).join('·')} 이어서 관리` : ''}`);
+  log('info', null, `오토 모드 시작 — ${S.run.symbols.map(short).join('·')}, 하루 최대 ${S.run.maxTrades}회${countToday ? `(오늘 ${countToday}회 함)` : ''}, ${hours > 0 ? `${hours}시간` : '끄기 전까지 계속'}${Object.keys(carried).length ? ` · 이전 오토 포지션 ${Object.keys(carried).map(short).join('·')} 이어서 관리` : ''}`);
   loop();
 }
 
@@ -161,7 +164,7 @@ async function resume() {
   if (!S.client || (S.run.env && S.run.env !== S.client.env)) return; // 다른 모드(예: 서버가 돌리는 모의 오토) — 이 기기 일이 아님
   if (!(await grabLock())) return;
   if (!(await claim())) { loop(); return; } // 다른 기기가 돌리는 중 — 보기만(15초마다 확인)
-  if (Date.now() > S.run.until) { await stop('시간 끝'); return; }
+  if (timeUp()) { await stop('시간 끝'); return; }
   await keepAwake();
   log('info', null, '오토 모드 이어서 실행');
   loop();
@@ -203,7 +206,7 @@ async function watchdog() {
     if (!posOf(sym)) await serial(sym, () => finish(sym));
   }
   const busy = Object.keys(S.run.trades).length;
-  if (Date.now() > S.run.until && !busy) await stop('정한 시간이 끝남');
+  if (timeUp() && !busy) await stop('정한 시간이 끝남');
   else if (S.run.count >= S.run.maxTrades && !S.run.fullLogged) { // 오늘 횟수 끝 → 멈추지 않고 내일 0시까지 새 진입만 쉼
     S.run.fullLogged = true; await saveRun();
     log('info', null, `오늘 오토 매매 ${S.run.maxTrades}회를 다 했어요 — 새 진입은 내일 0시(한국 시간)부터 다시 해요`);
@@ -328,7 +331,7 @@ async function step(sym, due = ['rule', 'office']) {
 
   // 새 진입 — 같은 5분봉으로는 한 번만 판단(앱 복귀 따라잡기·중복 호출에 같은 신호로 두 번 들어가지 않게)
   await rollDay();
-  if (Date.now() > S.run.until || S.run.count + Object.keys(S.run.trades).length >= S.run.maxTrades) return;
+  if (timeUp() || S.run.count + Object.keys(S.run.trades).length >= S.run.maxTrades) return;
   if (paused()) return; // 손실 브레이크 중 — 새 진입만 쉼
   S.run.seen = S.run.seen || {};
   if ((cfg.source || 'rule') === 'both') { await stepBoth(sym, due, an, cfg); return; }
@@ -406,7 +409,7 @@ async function stepBoth(sym, due, an, cfg) {
 //   안전장치: 한 포지션에 최대 addMax번, 추가 사이 addGapMin분 이상, 금액 = 1차 진입과 같은 비율, 반대 방향이면 건너뜀
 async function followAdd(sym, pos, t, an, cfg, due) {
   const max = Number.isFinite(cfg.addMax) ? cfg.addMax : 3;
-  if (max <= 0 || Date.now() > S.run.until) return;
+  if (max <= 0 || timeUp()) return;
   if ((t.adds || 0) >= max) return;
   if (Date.now() - (t.lastAddAt || t.openedAt || 0) < (cfg.addGapMin ?? 15) * 60e3) return;
   const src = cfg.source || 'rule';

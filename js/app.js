@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.1.3';
+const VERSION = '3.1.4';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -562,9 +562,10 @@ function renderAutoBar() {
   if (r && r.on) {
     live = r.env === 'live';
     const left = Math.max(0, r.until - Date.now());
+    const leftTxt = r.until > 0 ? `${Math.floor(left / 3600e3)}:${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, '0')} 남음` : '끄기 전까지 계속';
     const open = Object.keys(r.trades || {}).length;
     const who = r.runner === 'server' || (!live && cloud.enabled()) ? '☁서버' : r.device && r.device !== DEVICE_ID ? (r.deviceName || '다른 기기') : '이 기기';
-    html = `<i class="ab-dot"></i><span class="ab-t">오토 실행 중 · ${live ? '실전' : '모의'} · ${who} · 오늘 ${r.day === engine.kstDay() ? r.count + open : open}/${r.maxTrades}회 · ${Math.floor(left / 3600e3)}:${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, '0')} 남음</span>`;
+    html = `<i class="ab-dot"></i><span class="ab-t">오토 실행 중 · ${live ? '실전' : '모의'} · ${who} · 오늘 ${r.day === engine.kstDay() ? r.count + open : open}/${r.maxTrades}회 · ${leftTxt}</span>`;
   }
   if (html === autobarHtml && el.hidden === !html) return;
   autobarHtml = html;
@@ -1047,7 +1048,7 @@ function renderAuto() {
     const elsewhere = S.run.env === 'live' && S.run.runner !== 'server' && S.run.device && S.run.device !== DEVICE_ID && Date.now() - (S.run.hb || 0) <= 180e3;
     body = `<p class="st on">⚡ 오토 모드 중 — ${S.run.symbols.map(short).join('·')} · ${TF_NAME[a.tf || '5']}</p>
       ${elsewhere ? `<p class="dim small">📱 ${esc(S.run.deviceName || '다른 기기')}에서 돌리는 중 — 이 기기는 보기만 해요. 그 기기가 3분 넘게 꺼져 있으면 이 기기가 이어받아요(이 앱이 켜져 있을 때).</p>` : S.run.env === 'live' && S.run.runner !== 'server' ? '<p class="dim small">📱 실전 오토는 이 기기가 돌려요 — 앱을 꺼 두면 멈춰 있다가, 다른 기기가 켜져 있으면 그 기기가 이어받아요.</p>' : ''}
-      <p class="dim">오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + trades.length}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${trades.length}) · 횟수는 매일 0시에 새로 · 남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분${pro ? ' · 프로 모드' : ''}</p>
+      <p class="dim">오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + trades.length}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${trades.length}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
       ${S.run.pauseUntil && S.run.pauseUntil > Date.now() ? `<p class="warn" id="brake-on">⏸ 손실 브레이크 — 한국 시간 ${new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16)}까지 새 진입을 쉬어요(열린 포지션 관리는 계속)</p>` : ''}
       <p class="dim">${autoSummary(a)}</p>
       ${a.btcAlign !== false && engine.marketNow() !== undefined ? `<p class="dim small">BTC 흐름(15분봉): ${engine.marketNow() === 'up' ? '오름 → 롱만 들어가요' : engine.marketNow() === 'down' ? '내림 → 숏만 들어가요' : '애매함 → 양쪽 다 봐요'}</p>` : ''}
@@ -1169,7 +1170,7 @@ async function onTradeClick(e) {
       const ok = await confirmSheet('오토 모드 켜기', [
         ...(swap ? [`지금 돌고 있는 ${(S.run.env || 'paper') === 'live' ? '실전' : '모의'} 오토는 멈추고 ${S.client.env === 'live' ? '실전' : '모의'} 오토로 바뀌어요.`] : []),
         `${a.symbols.map(short).join('·')}에서 ${(a.source || 'rule') === 'office' ? '회의 판정' : (a.source || 'rule') === 'both' ? '지표 신호나 회의 판정' : '지표 신호'}이 나오면 자동으로 진입·추가 진입·익절해요.`,
-        `하루 최대 ${a.maxTrades}회(한국 시간 0시마다 새로 셈, 오늘 한 횟수는 다시 켜도 이어짐), ${a.hours}시간 동안. 1차 증거금은 사용 가능 잔고의 ${a.firstPct}%, 배율 ${S.settings.pro.on ? '날씨별(프로)' : `${a.lev}배`}.`,
+        `하루 최대 ${a.maxTrades}회(한국 시간 0시마다 새로 셈, 오늘 한 횟수는 다시 켜도 이어짐), ${Number(a.hours) > 0 ? `${a.hours}시간 동안` : '끄기 전까지 계속'}. 1차 증거금은 사용 가능 잔고의 ${a.firstPct}%, 배율 ${S.settings.pro.on ? '날씨별(프로)' : `${a.lev}배`}.`,
         `추가 진입은 최대 4차까지 — 손실이 커질수록 더 넣는 방식이라 한 번에 큰 손실이 날 수 있어요.`,
         '원금 손실이 날 수 있고 높은 배율에서는 증거금을 전부 잃을 수 있어요. 주문과 손익의 책임은 본인에게 있어요.',
         // 누가 돌리는지: 모의는 서버 연결 중이면 서버, 실전은 키를 서버에 맡겼으면 서버 — 아니면 이 기기(화면 켜져 있을 때만)
@@ -1483,7 +1484,7 @@ const RENDER = {
         ${num('f-addconf', '추가 매수 확신도(회의)', a.addMinConf ?? 75, 50, 100, 1, '% 이상')}
         ${num('f-addcnt', '같은 방향 판정 연속', a.addConfirm ?? 2, 1, 5, 1, '번 나오면')}
         <p class="dim small">오토 포지션이 있을 때 한 번 더 확인하고 넣어요: 회의는 확신도가 충분한 같은 방향 판정이 연달아 나와야, 규칙은 강한 신호만. 가격이 불리하게 많이 움직였거나 이미 목표의 60% 넘게 간 포지션엔 안 넣어요. 넣으면 1차와 같은 금액만큼 더 넣고 익절·손절을 다시 걸어요. 0회 = 안 함.</p>
-        ${num('f-hours', '실행 시간', a.hours, 1, 720, 1, '시간')}
+        ${num('f-hours', '실행 시간', a.hours, 0, 720, 1, '시간(0 = 끄기 전까지 계속)')}
         <label class="field sw"><span>추세 반대(약한) 신호 건너뛰기</span><input type="checkbox" id="f-weak" ${a.skipWeak ? 'checked' : ''}></label>
         <label class="field sw"><span>BTC 흐름과 같은 방향만(5개 코인이 같이 움직여서)</span><input type="checkbox" id="f-btcalign" ${a.btcAlign !== false ? 'checked' : ''}></label>
       </section>
@@ -1568,7 +1569,7 @@ const RENDER = {
         S.settings = {
           auto: {
             ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, follow: fol, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
-            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 1, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
+            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
           },

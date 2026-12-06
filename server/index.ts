@@ -56,7 +56,7 @@ async function runAlert(uid: string, n: any, run: any, logs: any[], settings: an
     const how = src === 'rule' ? `규칙 ${TFN[a.tf || '5']}봉` : src === 'office' ? `회의 ${TFN[a.tf || '5']}마다` : `규칙 ${TFN[a.tf || '5']}봉 + 회의 ${TFN[a.officeTf || '15']}마다`;
     const hours = Math.round(((Number(run.until) || 0) - (Number(run.startedAt) || 0)) / 3600e3);
     const add = (a.addMax ?? 3) > 0 ? ` · 같은 방향 추가 매수 최대 ${a.addMax ?? 3}회(${a.addGapMin ?? 15}분 간격)` : '';
-    await tgSend(n, `▶ ${run.env === 'live' ? '[실전] ' : '[모의] '}오토 모드 시작 — ${(run.symbols || []).map(short).join('·')} · ${how} · 최대 ${run.maxTrades}회 · ${hours}시간${add}`);
+    await tgSend(n, `▶ ${run.env === 'live' ? '[실전] ' : '[모의] '}오토 모드 시작 — ${(run.symbols || []).map(short).join('·')} · ${how} · 최대 ${run.maxTrades}회 · ${Number(run.until) > 0 ? `${hours}시간` : '끄기 전까지 계속'}${add}`);
   } else {
     if (o.close === false) return;
     const why = ((logs || []).find((l: any) => /오토 모드 멈춤/.test(l.text)) || {}).text || '오토 모드 멈춤';
