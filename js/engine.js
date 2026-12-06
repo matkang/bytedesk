@@ -251,6 +251,15 @@ async function lossBrake(pnl) {
   await saveRun();
 }
 export const paused = () => !!(S.run && S.run.pauseUntil && Date.now() < S.run.pauseUntil);
+// 손실 브레이크 직접 풀기: 쉬는 시간을 지우고 연속 손실 수도 0부터 — 바로 새 진입을 다시 함
+export async function releaseBrake() {
+  if (!S.run || !paused()) return false;
+  S.run.pauseUntil = 0;
+  S.run.lossRun = 0;
+  await saveRun();
+  log('info', null, '손실 브레이크를 직접 풀었어요 — 지금부터 새 진입을 다시 해요(연속 손실 수는 0부터 다시 셈)');
+  return true;
+}
 
 // 5분봉이 닫힐 때 app.js가 부른다
 export function onBarClose(sym, barT) {
