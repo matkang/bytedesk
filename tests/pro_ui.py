@@ -145,6 +145,24 @@ with sync_playwright() as pw:
     check('B2 켜기 → 저장 · 4/6 · BTC 뚜렷 칩 켜짐', idb(pg, 'settings')['pro']['btcStrict'] is True and txt(pg, '#pro-n') == '4/6' and 'BTC 뚜렷' in pg.eval_on_selector_all('.pro-chips span.on', 'els => els.map(e => e.textContent)'), txt(pg, '#pro-n'))
     pg.click('[data-pro="btcStrict"]'); pg.wait_for_timeout(500)
     check('B3 끄기는 확인 없이 바로 → 저장 · 3/6', idb(pg, 'settings')['pro']['btcStrict'] is False and txt(pg, '#pro-n') == '3/6', txt(pg, '#pro-n'))
+    # 오토 설정과 프로 설정 나눔: 설정 메뉴에 따로 · 오토 설정엔 날씨별 배율 칸 없음 · 프로 화면에서 날씨별 배율 저장
+    pg.goto(URL + '#settings'); pg.wait_for_timeout(500)
+    menu = txt(pg, '#settings-body') if pg.query_selector('#settings-body') else pg.inner_text('body')
+    check('S1 설정 메뉴: 오토 모드 설정 · 프로 모드 설정 따로', '오토 모드 설정' in menu and '프로 모드 설정' in menu and '오토 모드·프로 모드' not in menu, menu[:200])
+    pg.goto(URL + '#auto'); pg.wait_for_timeout(600)
+    check('S2 오토 설정엔 날씨별 배율 칸 없음 · 프로 설정으로 가는 버튼', pg.query_selector('#auto-body #f-wc') is None and pg.query_selector('#auto-body #f-pro') is None and pg.query_selector('#auto-body [data-act="pro"]') is not None)
+    pb = idb(pg, 'settings')['pro']
+    pg.click('#auto-body [data-act="save"]'); pg.wait_for_timeout(500)
+    s0 = idb(pg, 'settings')['pro']
+    check('S3 오토 설정 저장해도 프로 설정 그대로', s0 == pb, json.dumps(s0)[:160])
+    pg.click('#auto-body [data-act="pro"]'); pg.wait_for_timeout(600)
+    check('S4 오토 설정의 버튼 → 프로 모드 설정 화면', location_hash(pg) == '#pro' and pg.query_selector('#wxlev #f-wc') is not None)
+    pg.fill('#f-wc', '27'); pg.fill('#f-ws', '8'); pg.check('#f-pro')
+    pg.evaluate("() => window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(1500)
+    check('S5 고치는 중엔 화면이 다시 그려져도 쓴 숫자 그대로', pg.input_value('#f-wc') == '27' and pg.input_value('#f-ws') == '8')
+    pg.click('[data-act="wxsave"]'); pg.wait_for_timeout(500)
+    s1 = idb(pg, 'settings')['pro']
+    check('S6 날씨별 배율 저장(켬 · 맑음 27 · 폭풍 8) · 다른 프로 설정 그대로', s1['on'] is True and s1['levByWeather'] == {**pb['levByWeather'], 'clear': 27, 'storm': 8} and s1['news'] is True and s1['web'] is True, json.dumps(s1)[:200])
     check('R17 오류 없음', not errs, str(errs[:2]))
     ctx.close()
 

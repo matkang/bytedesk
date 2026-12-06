@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.3.2';
+const VERSION = '3.3.3';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1232,6 +1232,14 @@ async function onTradeClick(e) {
 }
 
 // ── 설정 화면들 ───────────────────────────────────────────────
+// 프로 화면 '날씨별 배율' 칸을 고치는 중이면(입력 중이거나 저장 안 한 값) 화면을 다시 그리지 않음 — 쓰던 숫자가 지워지지 않게
+function wxDirty() {
+  const f = document.getElementById('f-pro');
+  if (!f) return false;
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#wxlev') && document.activeElement.tagName === 'INPUT') return true;
+  const p = S.settings.pro; const lv = p.levByWeather || {};
+  return f.checked !== !!p.on || [['f-wc', 'clear'], ['f-wy', 'cloudy'], ['f-ws', 'storm']].some(([id, k]) => Number(document.getElementById(id).value) !== Number(lv[k]));
+}
 // ── 프로 화면 그림(도트 아이콘·반원 게이지) ──
 const PIX = {
   storm: ['....ggggg....', '..ggggggggg..', '.ggggggggggg.', 'ggggggggggggg', 'ggggggggggggg', '.ggggggggggg.', '......yy.....', '.....yy......', '....yyyyy....', '......yy.....', '.....yy......'],
@@ -1367,8 +1375,8 @@ const RENDER = {
       <button type="button" data-go="guide"><b>📘 가이드</b><span>처음 쓰는 법 · 바이비트 API 키 만들기 · 텔레그램 · 자주 묻는 질문</span></button>
       <button type="button" data-go="paper"><b>모의 투자</b><span>${S.mode === 'paper' ? '사용 중 · ' : ''}시작 금액·초기화</span></button>
       <button type="button" data-go="keys"><b>실전 바이비트 연결</b><span>${S.key ? `연결됨 · ${esc(S.key.apiKey.slice(0, 4))}••••` : cloud.enabled() && cloud.vault() ? '연결 안 됨 · 🔑 다른 기기 키 있음' : '연결 안 됨'}</span></button>
-      <button type="button" data-go="auto"><b>오토 모드·프로 모드 설정</b><span>배율·비중·익절·추가 진입·자동 손절</span></button>
-      <button type="button" data-go="pro"><b>⚡ 프로 모드 · 변동성 레이더</b><span>폭풍 비중 줄임·추가 진입 속도·거미줄 진입·멀티 포지션 · 코인별 날씨</span></button>
+      <button type="button" data-go="auto"><b>오토 모드 설정</b><span>진입 신호·배율·비중·익절·추가 진입·자동 손절</span></button>
+      <button type="button" data-go="pro"><b>⚡ 프로 모드 설정 · 변동성 레이더</b><span>날씨별 배율·폭풍 비중 줄임·거미줄 진입·뉴스·BTC 뚜렷 등 켬/끔 · 코인별 날씨</span></button>
       <button type="button" data-go="cloud"><b>☁ 24시간 서버 ${cloud.enabled() ? '· 연결됨' : '· 로그인'}</b><span>${cloud.enabled() ? `${esc(cloud.email())} · ${beatText()}` : 'Google로 로그인하면 폰·패드를 꺼도 모의 투자·오토 모드가 계속 돌아요'}</span></button>
       ${sync.enabled() ? `<button type="button" data-go="sync"><b>깃허브 기기 연동 (예전 방식)</b><span>연결됨 · ${esc(sync.deviceName())} · ${sync.isLeader() ? '작동 중' : '보는 중'} · 24시간 서버 로그인으로 바꾸는 걸 추천해요</span></button>` : ''}
       <button type="button" data-go="backtest"><b>백테스트</b><span>지금 오토 설정을 과거 차트(최대 2년)에 돌려 보기</span></button>
@@ -1679,15 +1687,7 @@ const RENDER = {
         ${num('f-slafter', '몇 차 진입 뒤부터', a.slAfterStage, 1, 4, 1, '차')}
         ${num('f-sldist', '청산가까지 거리의', a.slDistPct, 10, 98, 1, '% 지점')}
       </section>
-      <section class="card"><div class="card-h"><b>프로 모드</b><span class="dim">시장 날씨 따라</span></div>
-        <button type="button" class="btn ghost wide" data-act="pro">⚡ 프로 모드 화면 — 폭풍 비중 줄임·거미줄 진입·변동성 레이더</button>
-        <label class="field sw"><span>날씨별 배율 켜기</span><input type="checkbox" id="f-pro" ${p.on ? 'checked' : ''}></label>
-        ${num('f-wc', '☀️ 맑음 배율', p.levByWeather.clear, 1, 100, 1, '배')}
-        ${num('f-wy', '⛅ 흐림 배율', p.levByWeather.cloudy, 1, 100, 1, '배')}
-        ${num('f-ws', '⛈️ 폭풍 배율', p.levByWeather.storm, 1, 100, 1, '배')}
-        ${num('f-cut', `폭풍 때 1차 비중 줄이기(${p.stormOn ? '켜짐' : '꺼짐 — 프로 모드 화면에서 켜요'})`, p.stormFirstCut, 0, 90, 5, '%')}
-        <p class="dim">날씨 = 5분봉 변동성(ATR)이 최근 이력에서 하위 50%면 맑음, 80% 넘으면 폭풍.</p>
-      </section>
+      <button type="button" class="btn ghost wide" data-act="pro">⚡ 프로 모드 설정은 따로 있어요 — 날씨별 배율·폭풍 비중·거미줄 진입 등</button>
       <div class="row2"><button type="button" class="btn ghost" data-act="defaults">기본값으로</button><button type="button" class="btn primary" data-act="save">저장</button></div>`;
     let syms = [...a.symbols];
     let src = ['office', 'both'].includes(a.source) ? a.source : 'rule';
@@ -1744,7 +1744,7 @@ const RENDER = {
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
           },
-          pro: { ...S.settings.pro, on: $('#f-pro').checked, levByWeather: { clear: n('f-wc', 1, 100), cloudy: n('f-wy', 1, 100), storm: n('f-ws', 1, 100) }, stormFirstCut: n('f-cut', 0, 90) }, // 프로 화면의 켬/끔(폭풍·거미줄 등)은 그대로
+          pro: { ...S.settings.pro }, // 프로 설정은 프로 모드 화면에서(여기선 그대로 둠)
         };
         await saveSettings();
         toast(S.run && S.run.on ? '저장했어요 — 다음 판단부터 적용돼요' : '저장했어요');
@@ -2036,12 +2036,25 @@ const RENDER = {
         <div>☀️ <b>맑음</b> — 흔들림 하위 50% · ${p.on ? `배율 ${lv.clear}배` : `배율 ${a.lev}배(날씨별 배율 꺼짐)`}</div>
         <div>⛅ <b>흐림</b> — 50~80% · ${p.on ? `배율 ${lv.cloudy}배` : `배율 ${a.lev}배`}</div>
         <div>⛈️ <b>폭풍</b> — 상위 20% · ${p.on ? `배율 ${lv.storm}배` : `배율 ${a.lev}배`} · ${p.stormOn ? `프로 1차 비중 ${p.stormFirstCut}% 줄임` : '1차 비중 그대로(폭풍 비중 줄임 꺼짐)'}</div>
-        <button type="button" class="btn ghost" data-go="auto">날씨별 배율 바꾸기 → 오토·프로 설정</button>
+      </section>
+      <section class="card" id="wxlev"><div class="card-h"><b>날씨별 배율</b><span class="dim">시장 날씨 따라</span></div>
+        <label class="field sw"><span>날씨별 배율 켜기(끄면 오토 설정의 배율 ${a.lev}배 하나로)</span><input type="checkbox" id="f-pro" ${p.on ? 'checked' : ''}></label>
+        ${[['f-wc', '☀️ 맑음 배율', lv.clear], ['f-wy', '⛅ 흐림 배율', lv.cloudy], ['f-ws', '⛈️ 폭풍 배율', lv.storm]].map(([id, label, v]) => `<label class="field"><span>${label}</span><input type="number" id="${id}" value="${v}" min="1" max="100" step="1" inputmode="decimal"><em>배</em></label>`).join('')}
+        <p class="dim small">날씨 = 5분봉 변동성(ATR)이 최근 이력에서 하위 50%면 맑음, 80% 넘으면 폭풍. 폭풍 때 1차 비중은 위 '폭풍 비중 줄임' 카드에서 바꿔요.</p>
+        <button type="button" class="btn primary wide" data-act="wxsave">날씨별 배율 저장</button>
       </section>`;
     el.onclick = async (e) => {
       const g = e.target.closest('[data-go]');
       if (g) { go(g.dataset.go); return; }
       if (e.target.closest('[data-act="prowhat"]')) { proIntro(); return; }
+      if (e.target.closest('[data-act="wxsave"]')) {
+        const n = (id) => { const v = Number($(`#${id}`).value); if (!Number.isFinite(v)) throw new Error('숫자를 확인하세요'); return Math.round(Math.min(100, Math.max(1, v))); };
+        try {
+          S.settings.pro = { ...S.settings.pro, on: $('#f-pro').checked, levByWeather: { clear: n('f-wc'), cloudy: n('f-wy'), storm: n('f-ws') } };
+          await saveSettings(); toast(S.run && S.run.on ? '저장했어요 — 다음 진입부터 적용돼요' : '저장했어요'); RENDER.pro();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
       const cut = e.target.closest('[data-cut]');
       if (cut) {
         S.settings.pro = { ...S.settings.pro, stormFirstCut: Number(cut.dataset.cut) };
@@ -2537,7 +2550,7 @@ async function boot() {
 
   on((what) => {
     if (what === 'run') brakeAlert();
-    if ((what === 'bars' || what === 'run' || what === 'settings') && location.hash === '#pro' && !document.querySelector('#sheet:not([hidden])')) RENDER.pro();
+    if ((what === 'bars' || what === 'run' || what === 'settings') && location.hash === '#pro' && !document.querySelector('#sheet:not([hidden])') && !wxDirty()) RENDER.pro();
     renderStrip();
     updateOffice(what);
     if (!$('#panel-trade').hidden) {
