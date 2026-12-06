@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.3.1';
+const VERSION = '3.3.2';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1238,6 +1238,7 @@ const PIX = {
   speed: ['o.....o......', 'oo....oo.....', '.oo....oo....', '..oo....oo...', '...oo....oo..', '....oo....oo.', '...oo....oo..', '..oo....oo...', '.oo....oo....', 'oo....oo.....', 'o.....o......'],
   web: ['w.....w.....w', '.w....w....w.', '..wwwwwwwww..', '..w.w.w.w.w..', '..w..www..w..', 'wwwwwwowwwwww', '..w..www..w..', '..w.w.w.w.w..', '..wwwwwwwww..', '.w....w....w.', 'w.....w.....w'],
   news: ['wwwwwwwwwww..', 'w.........ww.', 'w.yyyy.ww.w.w', 'w.yyyy....w.w', 'w.yyyy.ww.w.w', 'w.........w.w', 'w.wwwwwww.w.w', 'w.........w.w', 'w.wwwwwww.w.w', 'w.........ww.', 'wwwwwwwwwww..'],
+  btc: ['....y.y......', '..yyyyyyy....', '..yy....yy...', '..yy....yy...', '..yyyyyyy....', '..yy.....yy..', '..yy.....yy..', '..yyyyyyyy...', '....y.y......', '.........c...', '........ccc..'],
   multi: ['.............', '..yyy........', '.yyyyy..ccc..', '.yyyyy.ccccc.', '..yyy..ccccc.', '........ccc..', '...ppp.......', '..ppppp......', '..ppppp......', '...ppp.......', '.............'],
 };
 const PIX_PAL = { g: '#8a8fb0', y: '#f5c842', o: '#f5a623', w: '#c9cbe6', c: '#5fd0e3', p: '#c08bff' };
@@ -1319,6 +1320,10 @@ function proIntro() {
       <div class="pm-big"><b class="pm-txt">±${(2 * NEWS_W).toFixed(1)}</b><span>판정 합계에 더하는 뉴스 점수(최대)</span></div>
       ${bars(0, 2 * NEWS_W, 2 * NEWS_W)}
       <small>최근 ${NEWS_HRS}시간 구글 뉴스의 좋은·나쁜 뉴스 수 · 판정 기준은 ±1.5 · 과거 뉴스 자료가 없어 백테스트로 확인 못 해서 기본은 꺼짐</small></section>
+    <section class="pm-box gold" data-pf="btcStrict"><div class="pm-h">BTC 뚜렷할 때만 ${st('btcStrict')}</div>
+      <div class="pm-big"><b class="pm-txt">1.02</b><span>백테스트 손익비(일반 0.96)</span></div>
+      ${bars(0.96, 1.02, 1.02)}
+      <small>BTC 15분 흐름이 같은 방향으로 뚜렷할 때만 새 진입(애매하면 안 들어감) · 진입 약 31% 줄어서 기본은 꺼짐</small></section>
     <section class="pm-wx"><b>날씨 따라 알아서</b>
       <div class="pm-tiles">${tile('clear', '평소대로', 100)}${tile('cloudy', '평소대로', 100)}${p.stormOn ? tile('storm', `1차 ${cut}% 줄임↓`, 100 - cut, true) : tile('storm', '평소대로<br>(줄임 꺼짐)', 100, true)}</div></section>
     <button type="button" class="pm-tog" data-pm="toggles">기능마다 켜고 끄기</button>
@@ -1975,7 +1980,7 @@ const RENDER = {
     const a = S.settings.auto;
     const ws = S.run && S.run.webStat;
     const feats = [
-      { k: 'stormOn', chip: '폭풍 줄임' }, { k: 'addSpeed', chip: '속도 조절' }, { k: 'web', chip: '거미줄' }, { k: 'multi', chip: '멀티' }, { k: 'news', chip: '뉴스' },
+      { k: 'stormOn', chip: '폭풍 줄임' }, { k: 'addSpeed', chip: '속도 조절' }, { k: 'web', chip: '거미줄' }, { k: 'multi', chip: '멀티' }, { k: 'news', chip: '뉴스' }, { k: 'btcStrict', chip: 'BTC 뚜렷' },
     ];
     const onN = feats.filter((f) => p[f.k]).length;
     const tg = (k) => `<button type="button" class="pro-tg${p[k] ? ' on' : ''}" data-pro="${k}" aria-pressed="${p[k] ? 'true' : 'false'}">${p[k] ? '켬' : '끔'}</button>`;
@@ -2015,6 +2020,9 @@ const RENDER = {
       ${card('news', 'news', '뉴스 반영',
         `회의할 때 최근 ${NEWS_HRS}시간 구글 뉴스 제목을 보고 <b>좋은 뉴스·나쁜 뉴스</b> 수를 세요. 좋은 뉴스가 2개 이상 많으면 +1, 4개 이상이면 +2(나쁜 뉴스는 −) → 판정 합계에 <b>×${NEWS_W}</b>만 더해요. 두 쪽 낱말이 같이 있는 제목('급락 뒤 반등')은 세지 않아요.`,
         `<span class="num">최대 ±${(2 * NEWS_W).toFixed(1)}</span><small>판정 기준은 ±1.5예요. 과거 뉴스 자료가 없어 <b>백테스트로 확인 못 한</b> 기능이라 기본은 꺼져 있어요. 제목 낱말로 가르기 때문에 틀릴 때도 있어요.</small>`)}
+      ${card('btcStrict', 'btc', 'BTC 뚜렷할 때만',
+        `새 진입(규칙·회의)은 <b>BTC 15분봉 흐름이 같은 방향으로 뚜렷할 때만</b> 들어가요 — 오름이면 롱만, 내림이면 숏만, <b>애매하면 안 들어가요</b>. 추가 매수는 예전 그대로예요. 오토 설정의 'BTC 흐름과 같은 방향만'은 반대일 때만 막고 애매할 땐 들여보내요.`,
+        `<span class="num">0.96 → 1.02</span><small>176일 백테스트 손익비(회의 판정 + 추가 매수, 5코인) — 애매할 때 들어간 거래가 제일 나빴어요(손익비 0.68). 대신 진입이 <b>약 31% 줄어서</b> 기본은 꺼져 있어요.</small>`)}
       <section class="card radar" id="radar"><div class="card-h"><b>📡 변동성 레이더</b><span class="tag">5분봉</span></div>
         ${gaugeSvg(btc.pctile, true)}${cap('BTCUSDT', true)}
         <div class="tier-btns">${['clear', 'cloudy', 'storm'].map((t) => `<span class="${t}${btc.tier === t ? ' on' : ''}">${WEATHER[t].icon} ${WEATHER[t].name}</span>`).join('')}</div>
@@ -2043,11 +2051,13 @@ const RENDER = {
       if (!t) return;
       const k = t.dataset.pro;
       const next = !S.settings.pro[k];
-      const name = { stormOn: '폭풍 비중 줄임', addSpeed: '추가 진입 속도 조절', web: '거미줄 진입', multi: '멀티 포지션', news: '뉴스 반영' }[k];
+      const name = { stormOn: '폭풍 비중 줄임', addSpeed: '추가 진입 속도 조절', web: '거미줄 진입', multi: '멀티 포지션', news: '뉴스 반영', btcStrict: 'BTC 뚜렷할 때만' }[k];
       if (next && k === 'addSpeed'
         && !(await confirmSheet(`${name} 켜기`, ['백테스트(176일·5코인)에서는 손익비가 0.97 → 0.95로 <b>조금 나빠졌어요</b>.', '그래도 켤까요? 언제든 다시 끌 수 있어요.'], '켜기'))) return;
       if (next && k === 'news'
         && !(await confirmSheet(`${name} 켜기`, [`회의 판정 합계에 뉴스 점수를 <b>최대 ±${(2 * NEWS_W).toFixed(1)}</b>까지 더해요(판정 기준 ±1.5). 오토 진입이 바뀔 수 있어요.`, '과거 뉴스 자료가 없어 <b>백테스트로 확인 못 한</b> 기능이에요. 제목 낱말로 좋은·나쁜 뉴스를 가르기 때문에 틀릴 때도 있어요.', '그래도 켤까요? 언제든 다시 끌 수 있어요.'], '켜기'))) return;
+      if (next && k === 'btcStrict'
+        && !(await confirmSheet(`${name} 켜기`, ['BTC 15분 흐름이 애매하거나 반대면 <b>새 진입을 안 해요</b>(규칙·회의 모두). 추가 매수는 그대로예요.', '176일 백테스트에서 손익비는 0.96 → 1.02로 좋아졌지만 <b>진입이 약 31% 줄어요</b>.', '그래도 켤까요? 언제든 다시 끌 수 있어요.'], '켜기'))) return;
       S.settings.pro = { ...S.settings.pro, [k]: next };
       await saveSettings();
       toast(`${name} ${next ? '켰어요' : '껐어요'}`);

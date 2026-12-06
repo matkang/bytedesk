@@ -520,9 +520,11 @@ async function addMore(sym, pos, t, src, { an, px, ap, fast = false }) {
 // BTC 흐름과 반대면 건너뜀(5개 코인이 BTC 따라 같이 움직여서 — 코인마다 롱·숏 엇갈리는 것 막기)
 let mkt = { at: 0, dir: null };
 export const marketNow = () => (Date.now() - mkt.at < 5 * 60e3 ? mkt.dir : undefined);
+// 프로 'BTC 뚜렷할 때만': 새 진입은 BTC 흐름이 같은 방향으로 뚜렷할 때만(애매해도 안 들어감) — 추가 매수는 예전 그대로
+const strictOn = () => !!(S.settings.pro && S.settings.pro.btcStrict);
 export async function marketDir() {
   const cfg = S.settings.auto;
-  if (cfg.btcAlign === false || !barsFn) return null;
+  if ((cfg.btcAlign === false && !strictOn()) || !barsFn) return null;
   if (Date.now() - mkt.at < 60e3) return mkt.dir;
   let dir = null;
   try { dir = marketTrend(await barsFn('BTCUSDT', '15')); } catch { dir = null; }
@@ -531,7 +533,12 @@ export async function marketDir() {
 }
 async function againstMarket(sym, side, tag, what = '진입') {
   const md = await marketDir();
-  if (!md || (md === 'up' && side === 'long') || (md === 'down' && side === 'short')) return false;
+  const same = !!md && (md === 'up') === (side === 'long');
+  if (strictOn() && what === '진입' && !same) {
+    log('info', sym, `[${tag}] ${short(sym)} ${side === 'long' ? '롱' : '숏'} 진입 판단이지만 BTC 흐름이 ${md ? `반대(${md === 'up' ? '오름' : '내림'})` : '뚜렷하지 않아'} 건너뜀(프로: BTC 뚜렷할 때만)`);
+    return true;
+  }
+  if (S.settings.auto.btcAlign === false || !md || same) return false;
   log('info', sym, `[${tag}] ${short(sym)} ${side === 'long' ? '롱' : '숏'} ${what} 판단이지만 BTC 흐름(${md === 'up' ? '오름' : '내림'})과 반대라 건너뜀`);
   return true;
 }
