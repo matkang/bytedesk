@@ -12,7 +12,7 @@ def connect_live(pg):
 def run(pg): return idb(pg, 'run') or {}
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=__import__('mock').CHROME_PATH, args=['--no-sandbox'])
-    m, ctx, pg, errs = setup(b, {'auto': {'source': 'both', 'tf': '5', 'officeTf': '5', 'maxTrades': 10, 'follow': 'off', 'addMax': 2, 'addGapMin': 1, 'addConfirm': 1, 'officeConfirm': 1, 'officeMinConf': 50, 'officeAdd': True}}, bear=True)
+    m, ctx, pg, errs = setup(b, {'auto': {'source': 'both', 'tf': '5', 'officeTf': '5', 'maxTrades': 10, 'follow': 'off', 'addMax': 2, 'addGapMin': 1, 'addConfirm': 1, 'officeConfirm': 1, 'officeMinConf': 50}}, bear=True)
     connect_live(pg)
     check('L0 실전 모드', 'live' in (pg.evaluate("()=>localStorage.getItem('tradeMode')") or ''))
     start_auto(pg)

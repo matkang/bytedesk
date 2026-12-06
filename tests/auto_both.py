@@ -20,7 +20,6 @@ def ppos(pg, sym='BTCUSDT'): return (idb(pg, 'paper') or {'pos': {}})['pos'].get
 def confirm(pg): pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
 
 def bearish(m, ctx):
-    __import__('mock').use_pullback(m)  # 3.2.0 회의 '추세 눌림' 숏이 나오는 봉
     orig = m.handle
     def h(route):
         H = {'access-control-allow-origin': '*', 'content-type': 'application/json'}
@@ -85,15 +84,11 @@ with sync_playwright() as pw:
     check('B4 회의 매매 익절 → 종료', not ppos(pg) and idb(pg, 'run')['count'] == 1)
     m.price('BTCUSDT', round(m.last(), 1)); pg.wait_for_timeout(500)
     ff(pg, 5 * 60)
-    # 규칙 신호 시험: 5분봉을 예전 모양(긴 아래꼬리)으로 바꾸고 다시 불러옴 — 15분·1시간봉은 그대로 내림 추세
-    import mock as _mk
-    m.bars = _mk.make_bars(); m.cur = {}
-    pg.reload(); pg.wait_for_timeout(2500); pg.click('[data-mode=trade]'); pg.wait_for_timeout(800)
     signal_bar(m); pg.wait_for_timeout(4000)
     p = ppos(pg); t = (idb(pg, 'run')['trades'] or {}).get('BTCUSDT', {})
     check('B5 규칙 신호가 나면 규칙이 먼저 → 규칙으로 진입', p and p['side'] == 'long' and t.get('src') == 'rule', json.dumps(t)[:120] + str(logs(pg)[:3]))
     cur = m.last(); m.bar('BTCUSDT', cur + 3, cur); pg.wait_for_timeout(3000)
-    check('B6 포지션 있으면 회의 판정이 나와도 새로 안 들어감(한 코인 하나)', ppos(pg) and ppos(pg)['side'] == 'long' and (idb(pg, 'run')['trades'] or {}).get('BTCUSDT', {}).get('src') == 'rule')
+    check('B6 포지션 있으면 회의 SHORT가 나와도 안 들어감(한 코인 하나)', ppos(pg) and ppos(pg)['side'] == 'long')
     m.price('BTCUSDT', round(p['tp'] + 5, 1)); pg.wait_for_timeout(1200); ff(pg, 50)
     check('B7 규칙 매매 익절 → 종료 2회', not ppos(pg) and idb(pg, 'run')['count'] == 2, str(idb(pg, 'run')['count']))
     pg.click('[data-act=autostop]'); pg.wait_for_timeout(500)
@@ -127,11 +122,8 @@ with sync_playwright() as pw:
     t = (idb(pg, 'run')['trades'] or {}).get('BTCUSDT', {})
     check('B15 5분봉이 안 닫혀도 1분 주기 회의로 진입', t.get('src') == 'office', json.dumps(t)[:100] + str(logs(pg)[:2]))
     meets0 = sum(1 for l in logs(pg) if l.startswith('[회의]') and 'SHORT' in l)
-    px0 = m.last()
     m.price('BTCUSDT', round(ppos(pg)['tp'] - 5, 1)); pg.wait_for_timeout(1200)
-    ff(pg, 65); pg.wait_for_timeout(2000)
-    m.price('BTCUSDT', px0); pg.wait_for_timeout(1200)  # 다시 반등(추세 눌림 숏 자리)
-    ff(pg, 65); pg.wait_for_timeout(4000)
+    ff(pg, 65); pg.wait_for_timeout(2000); ff(pg, 65); pg.wait_for_timeout(4000)
     meets1 = sum(1 for l in logs(pg) if l.startswith('[회의]') and 'SHORT' in l)
     check('B16 1분 뒤 다시 회의 → 다시 진입', meets1 > meets0 and ppos(pg), f'{meets0}→{meets1} ' + str(logs(pg)[:8]))
     check('B17 오류 없음', not errs, str(errs[:2]))

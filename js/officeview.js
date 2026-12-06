@@ -128,7 +128,7 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
     }
   }
 
-  // ── 분석 근거: 회의가 본 숫자(차트) + 최근 뉴스 + 토론 결론. 판정은 '추세 눌림' 기준만 쓰고 나머지는 참고용
+  // ── 분석 근거: 회의가 본 숫자(차트) + 최근 뉴스 + 토론 결론. 판정은 보고서 점수 합계(노란 줄)만 쓰고 나머지는 참고용
   const evm = document.createElement('div');
   evm.className = 'evmodal'; // 가이드 창(.gmodal)과 이름을 따로 — 먼저 붙어서 가이드 창 찾기를 헷갈리게 하지 않게
   evm.hidden = true;
@@ -141,8 +141,15 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
   function evRows(ev) {
     const rows = [];
     const row = (a, b, key = false) => rows.push(`<div class="ev-row${key ? ' key' : ''}"><p>${a}</p><p class="ev-to">→ ${b}</p></div>`);
-    row(`1시간·15분 추세 ${TR[ev.h1] || '애매'} · ${TR[ev.m15] || '애매'}`, ev.h1 && ev.h1 === ev.m15 ? `같은 방향(${TR[ev.h1]}) — 판정 기준 ①` : '엇갈림 — 이러면 관망', true);
-    row(`5m RSI14 ${ev.rsi5.v.toFixed(1)} · ${esc(ev.rsi5.label)}`, `${esc(ev.rsi5.note)} — 판정 기준 ②`, true);
+    const sc = ev.score;
+    if (sc) {
+      const n1 = (v) => `${v > 0 ? '+' : ''}${(Math.round(v * 10) / 10).toFixed(1)}`;
+      row(`보고서 점수 합계 ${n1(sc.total)}`, sc.total >= 1.5 ? '+1.5 넘음 → 롱 쪽' : sc.total <= -1.5 ? '-1.5 아래 → 숏 쪽' : '±1.5 안 → 관망', true);
+      row(`기술 ${n1(sc.tech)}×1.2 · 시장 체력 ${n1(sc.fund)}×0.8 · 이슈 ${n1(sc.iss)}×0.6 · 심리 ${n1(sc.sent)}×0.6 · 토론 ${n1(sc.debate)}×0.5`, sc.rule ? `진입 규칙 ${sc.rule === 'long' ? '롱' : '숏'} 신호 ${sc.rule === 'long' ? '+' : '-'}1.5 더함` : '진입 규칙 신호 없음', true);
+      if (sc.worries) row(`위원회 걱정 ${sc.worries}개`, sc.pass ? '확신도가 충분해 통과' : '걱정 2개 이상 + 확신도 75% 미만이면 관망으로', true);
+    }
+    row(`1시간·15분 추세 ${TR[ev.h1] || '애매'} · ${TR[ev.m15] || '애매'}`, ev.h1 && ev.h1 === ev.m15 ? `같은 방향(${TR[ev.h1]})` : '엇갈림');
+    row(`5m RSI14 ${ev.rsi5.v.toFixed(1)} · ${esc(ev.rsi5.label)}`, esc(ev.rsi5.note));
     row(`1H 박스 ${fp(ev.box1h.lo)} ~ ${fp(ev.box1h.hi)} (폭 ${ev.box1h.w.toFixed(2)}%)`, esc(ev.box1h.note));
     row(`볼린저(20,2σ) 상단 ${fp(ev.bb5.up)} · 하단 ${fp(ev.bb5.lo)} · 중심 ${fp(ev.bb5.mid)}`, esc(ev.bb5.note));
     row(`EMA 20/50/200 ${ev.ema5.order === 'up' ? '정배열' : ev.ema5.order === 'down' ? '역배열' : '섞임'} (${fp(ev.ema5.e20)} / ${fp(ev.ema5.e50)} / ${fp(ev.ema5.e200)})`, esc(ev.ema5.note));
@@ -163,7 +170,7 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
       <div class="ev-news" id="ev-news"><p class="dim">뉴스 불러오는 중…</p></div>
       <h4 class="ev-sec">■ 토론 결론</h4>
       <div class="ev-debate"><div><b class="up">🐂 BULL 매수 근거</b><p></p></div><div><b class="down">🐻 BEAR 매도 근거</b><p></p></div></div>
-      <p class="dim small">진입 판단은 ① 1시간·15분 추세가 같은 방향 ② 5분 RSI가 반대로 깊이 눌림(롱 35 아래 · 숏 65 위)만 써요. 나머지 숫자와 뉴스는 참고용이에요.</p></div>`;
+      <p class="dim small">판정은 분석실 보고서 4개 점수에 토론·진입 규칙 신호를 더한 합계로 정해요(노란 줄). 나머지 숫자와 뉴스는 참고용이에요.</p></div>`;
     const dp = evm.querySelectorAll('.ev-debate p');
     dp[0].textContent = bull ? bull.text : '-';
     dp[1].textContent = bear ? bear.text : '-';

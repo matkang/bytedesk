@@ -354,7 +354,7 @@ async function step(sym, due = ['rule', 'office']) {
   let meta = null;
   if (cfg.source === 'office' && meetingFn) {
     const m = await meetingFn(sym);
-    sig = m && m.final !== 'flat' ? { side: m.final, strength: 'strong', price: an.price } : null; // 회의 판정은 추세 방향 눌림이라 '약한 신호' 거르기 대상 아님
+    sig = m && m.final !== 'flat' ? { side: m.final, strength: m.conf >= 75 ? 'strong' : 'weak', price: an.price } : null;
     if (m && m.final !== 'flat') log('signal', sym, `[회의] ${short(sym)} ${m.summary} (확신도 ${m.conf}%)`);
     const g = await officeGate(sym, m, cfg, TFMS[cfg.tf || '5'] || 300e3);
     if (!g) return;
@@ -451,8 +451,8 @@ async function followAdd(sym, pos, t, an, cfg, due) {
       return;
     }
   }
-  // ② 회의: 같은 방향 판정(설정 '회의 판정으로 추가 매수'를 켰을 때만 — 기본 끔)
-  if (!due.includes('office') || src === 'rule' || !meetingFn || !cfg.officeAdd) return;
+  // ② 회의: 같은 방향 판정
+  if (!due.includes('office') || src === 'rule' || !meetingFn) return;
   const key = `${sym}:office`;
   const slot = src === 'both' ? Math.floor(Date.now() / (TFMS[cfg.officeTf || '15'] || 900e3)) : an.t;
   if (S.run.seen[key] === slot) return;
@@ -621,9 +621,7 @@ async function openOffice0(sym, m, an, meta = null) {
   const inst = await S.market.instrument(sym);
   const lev = Math.min(levFor(sym), inst.maxLev);
   const w = await S.client.wallet();
-  const tier = an && an.weather ? an.weather.tier : null;
-  const pct = firstPctFor(cfg.firstPct, tier, S.settings.pro); // 폭풍 비중 줄임(켜져 있으면)
-  const plan = entryPlan({ available: w.available, price: ap.px, lev, pct, inst });
+  const plan = entryPlan({ available: w.available, price: ap.px, lev, pct: cfg.firstPct, inst }); // 회의 진입은 폭풍이어도 1차 비중 그대로(예전과 같음)
   if (plan.tooSmall) { log('err', sym, `${short(sym)} 잔고가 적어 최소 주문 수량(${plan.minQty})을 못 맞춰요`); return; }
   await S.client.setLeverage(sym, lev);
   const tp = roundStep(ap.tp, inst.tick);
@@ -635,7 +633,7 @@ async function openOffice0(sym, m, an, meta = null) {
   if (S.run.ovote) delete S.run.ovote[sym];
   await saveRun();
   await tagTrade(sym, 'office', meta || { conf: m.conf, side: m.final });
-  log('open', sym, `[회의] ${short(sym)} ${m.final === 'long' ? '롱' : '숏'} 진입 · ${lev}배 · 증거금 ${plan.margin.toFixed(2)} ${unit()}${pct < cfg.firstPct ? `(폭풍이라 ${S.settings.pro.stormFirstCut}% 줄임)` : ''}${web ? ` · 거미줄 1/${web.n}칸 먼저(다 채우면 이 증거금)` : ''} · 익절 ${tp} · 손절 ${sl}`);
+  log('open', sym, `[회의] ${short(sym)} ${m.final === 'long' ? '롱' : '숏'} 진입 · ${lev}배 · 증거금 ${plan.margin.toFixed(2)} ${unit()}${web ? ` · 거미줄 1/${web.n}칸 먼저(다 채우면 이 증거금)` : ''} · 익절 ${tp} · 손절 ${sl}`);
   await refreshFn();
 }
 

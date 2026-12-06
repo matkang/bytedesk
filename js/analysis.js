@@ -1,8 +1,5 @@
 // 사무실 회의(13명) — 공개 시장 데이터만으로 계산하는 판정(외부 AI 없음). 같은 데이터면 같은 결론.
 // 분석실 4 → 리서치룸 토론 2라운드 → 스캘핑 데스크(계획·검증) → 리스크 위원회 3 → 수석 트레이더 → 냥사장(PM) 승인
-// 판정 기준(3.2.0~) '추세 눌림': 1시간봉·15분봉 추세가 같은 방향일 때, 5분봉 RSI가 반대로 깊이 눌렸을 때만 그 추세 쪽으로 진입
-//   (롱: 두 추세 위 + RSI 35 미만 · 숏: 두 추세 아래 + RSI 65 초과). 손절 = 15분봉 ATR×2, 목표 = 손절 거리×2.
-//   176일 백테스트(옆걸음·오름·폭락 장)에서 세 구간 모두 이익이었던 방식 — tests/office_bt.mjs
 import { rsi, bb, ema, sma, atr } from './ind.js';
 import { weather, analyze } from './strategy.js';
 
@@ -12,18 +9,6 @@ const pct = (v, d = 2) => `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`;
 const KO = { long: '롱', short: '숏', flat: '관망' };
 const tagOf = (s) => (s >= 1 ? 'LONG' : s <= -1 ? 'SHORT' : 'NEUTRAL');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export const PULL = { rsiLong: 35, rsiShort: 65, slAtr: 2, rr: 2 }; // 추세 눌림 기준
-
-// 추세: EMA20이 EMA50 위이고 EMA20이 3봉 전보다 높으면 'up', 반대면 'down', 아니면 null(애매)
-export function trendOf(bars) {
-  const c = bars.map((b) => b.c);
-  const e20 = ema(c, 20);
-  const e50 = ema(c, 50);
-  const j = c.length - 1;
-  if (e20[j] > e50[j] && e20[j] > e20[j - 3]) return 'up';
-  if (e20[j] < e50[j] && e20[j] < e20[j - 3]) return 'down';
-  return null;
-}
 
 function technical(b5, b15, b60) {
   const pts = [];
@@ -122,7 +107,7 @@ function sentiment(ratio, fng) {
   return { score, pts, text: pts.map((p) => p.t).join(', ') };
 }
 
-function scalpPlan(b15, side, livePx) {
+function scalpPlan(b15, bias, livePx) {
   const c = b15.map((b) => b.c);
   const m20 = sma(c, 20);
   const a15 = last(atr(b15, 14));
@@ -132,13 +117,19 @@ function scalpPlan(b15, side, livePx) {
   const price = livePx || last(c); // 지금 가격 기준(닫힌 15분봉 종가는 최대 15분 전 값이라)
   const dev = ((price / last(m20)) - 1) * 100;
   const pos = (price - lo) / (hi - lo || 1);
-  const dist = a15 * PULL.slAtr;
-  const sl = side === 'short' ? price + dist : side === 'long' ? price - dist : 0;
-  const tp = side === 'short' ? price - dist * PULL.rr : side === 'long' ? price + dist * PULL.rr : 0;
+  let side = bias;
+  if (side === 'flat') side = dev < -0.15 ? 'short' : dev > 0.15 ? 'long' : 'flat';
+  let sl = 0;
+  if (side === 'short') sl = Math.max(price + a15 * 0.8, hi + a15 * 0.2);
+  else if (side === 'long') sl = Math.min(price - a15 * 0.8, lo - a15 * 0.2);
+  const dist = sl ? clamp(Math.abs(sl - price), a15 * 0.8, a15 * 2.5) : 0;
+  if (sl) sl = side === 'short' ? price + dist : price - dist;
+  // 목표는 손절 거리의 2배(익절 2 : 손절 1)
+  const tp = side === 'short' ? price - dist * 2 : side === 'long' ? price + dist * 2 : 0;
   const where = pos > 0.8 ? '박스 상단 근처' : pos < 0.2 ? '박스 하단 근처' : '박스 안쪽';
   return {
     side, price, sl, tp, a15, hi, lo, dev,
-    text: `15분봉 20선 대비 ${pct(dev)}, 최근 20개 15분봉 박스(${fmt(lo)}~${fmt(hi)}) ${where}. ${side === 'flat' ? '추세 방향 눌림이 아니라 진입 자리가 아니에요.' : `${KO[side]} 계획 — 진입 ${fmt(price)}, 손절 ${fmt(sl)}(15분봉 평균 변동폭×${PULL.slAtr}), 목표 ${fmt(tp)}(손절 거리×${PULL.rr}).`}`,
+    text: `15분봉 20선 대비 ${pct(dev)}, 최근 20개 15분봉 박스(${fmt(lo)}~${fmt(hi)}) ${where}. ${side === 'flat' ? '단기 방향이 없어요.' : `단기로는 ${KO[side]} 쪽 — 진입 ${fmt(price)}, 무효화 ${fmt(sl)}, 목표 ${fmt(tp)}.`}`,
   };
 }
 
@@ -156,7 +147,7 @@ function guardCheck(plan, lev) {
 }
 
 // ── 분석 근거(3.3.0): 판정에는 안 쓰고 '왜 이렇게 봤는지' 보여주는 숫자들 — 1시간 박스·RSI·볼린저·EMA 20/50/200·
-//    15분 모멘텀·거래량(20봉 평균 대비)·24시간 고저·15분봉 20선·20일선 대비. 진입 판단은 위 '추세 눌림' 그대로
+//    15분 모멘텀·거래량(20봉 평균 대비)·24시간 고저·15분봉 20선·20일선 대비·추세. 판정은 아래 meeting()의 점수 합계 그대로
 const sma1 = (a, n) => (a.length >= n ? a.slice(-n).reduce((x, y) => x + y, 0) / n : NaN);
 // 20일선: 일봉(bD)이 있으면 그것으로, 없으면 1시간봉을 24개씩 묶어 하루 종가로(서버는 1시간봉 1000개를 받음)
 function dayCloses(bD, b60) {
@@ -165,6 +156,16 @@ function dayCloses(bD, b60) {
   const out = [];
   for (let i = b60.length - 1; i >= 0; i -= 24) out.unshift(b60[i].c);
   return out;
+}
+// 추세(참고용): EMA20이 EMA50 위이고 3봉 전보다 높으면 'up', 반대면 'down', 아니면 null(애매)
+function trendOf(bars) {
+  const c = bars.map((b) => b.c);
+  const e20 = ema(c, 20);
+  const e50 = ema(c, 50);
+  const j = c.length - 1;
+  if (e20[j] > e50[j] && e20[j] > e20[j - 3]) return 'up';
+  if (e20[j] < e50[j] && e20[j] < e20[j - 3]) return 'down';
+  return null;
 }
 export function evidence(d) {
   const { b5, b15, b60 } = d;
@@ -182,7 +183,10 @@ export function evidence(d) {
   // 5분봉 RSI14
   const r = rsi(c5, 14)[i];
   out.rsi5 = { v: r, label: r < 30 ? '과매도' : r < 45 ? '약간 눌림' : r > 70 ? '과매수' : r > 55 ? '과열 전 구간' : '중립',
-    note: r < PULL.rsiLong ? `롱 눌림 기준(${PULL.rsiLong} 아래) 닿음` : r > PULL.rsiShort ? `숏 반등 기준(${PULL.rsiShort} 위) 닿음` : `진입 기준(${PULL.rsiLong}·${PULL.rsiShort})까지 여유` };
+    note: r < 30 ? '많이 내림 — 반등을 볼 자리' : r > 70 ? '많이 오름 — 조정을 볼 자리' : '과열·과매도 아님' };
+  // 1시간·15분봉 추세(참고용)
+  out.h1 = trendOf(b60);
+  out.m15 = trendOf(b15);
   // 5분봉 볼린저(20, 2σ)
   const band = bb(c5, 20, 2);
   out.bb5 = { up: band.up[i], lo: band.lo[i], mid: band.mid[i],
@@ -241,28 +245,20 @@ export function meeting(sym, d, cfg) {
   steps.push({ id: 'bull', section: '리서치룸 토론 · 2라운드', tag: 'BULL', text: bears.length ? `"${bears[0]}"는 ${tech.rsi < 40 ? '이미 가격에 많이 반영됐어요(RSI 낮음)' : '단기 흔들림일 수 있어요'}.` : '반박할 약세 논거가 없어요.' });
   steps.push({ id: 'bear', tag: 'BEAR', text: bulls.length ? `"${bulls[0]}"만으론 부족해요. ${debate < 0 ? '근거 수도 약세가 더 많아요.' : '근거 수는 밀리지만 추세 확인이 먼저예요.'}` : '반박할 강세 논거가 없어요.' });
 
-  // 큰 그림(1시간봉)·중간(15분봉) 추세가 같은 방향일 때만, 5분봉 RSI가 반대로 깊이 눌린 순간 그 추세 쪽으로
-  const h1 = trendOf(b60);
-  const m15 = trendOf(b15);
-  const trend = h1 && h1 === m15 ? h1 : null;
-  const bias = trend === 'up' && tech.rsi < PULL.rsiLong ? 'long' : trend === 'down' && tech.rsi > PULL.rsiShort ? 'short' : 'flat';
+  let total = tech.score * 1.2 + fund.score * 0.8 + iss.score * 0.6 + sent.score * 0.6 + clamp(debate, -3, 3) * 0.5;
+  if (rule && rule.signal) total += rule.signal.side === 'long' ? 1.5 : -1.5;
+  const bias = total >= 1.5 ? 'long' : total <= -1.5 ? 'short' : 'flat';
   const plan = scalpPlan(b15, bias, tk.last);
   steps.push({ id: 'scalp', section: '스캘핑 데스크', tag: plan.side === 'flat' ? 'HOLD' : plan.side.toUpperCase(), text: plan.text });
   const g = guardCheck(plan, lev);
   steps.push({ id: 'guard', tag: g.ok ? 'OK' : 'WARN', text: g.text });
 
   const side1 = bias;
-  const reports = [fund.score, iss.score, sent.score];
-  const dirSign = side1 === 'long' ? 1 : side1 === 'short' ? -1 : 0;
-  const agree = 1 + reports.filter((x) => Math.sign(x) === dirSign && dirSign !== 0).length; // 기술 보고서(추세 눌림)는 항상 같은 방향
-  const deep = side1 === 'long' ? PULL.rsiLong - tech.rsi : side1 === 'short' ? tech.rsi - PULL.rsiShort : 0;
-  // 확신도: 기본 70 + 같은 방향 보고서마다 +5 + 깊게 눌릴수록 +(최대 10)
-  const conf = side1 === 'flat' ? 0 : clamp(Math.round(70 + (agree - 1) * 5 + Math.min(10, deep * 1.5)), 70, 92);
-  const trendTxt = `1시간봉 ${h1 === 'up' ? '오름' : h1 === 'down' ? '내림' : '애매'} · 15분봉 ${m15 === 'up' ? '오름' : m15 === 'down' ? '내림' : '애매'}`;
+  const conf = clamp(Math.round(40 + Math.abs(total) * 7), 30, 92);
+  const reports = [tech.score, fund.score, iss.score, sent.score];
+  const agree = reports.filter((s) => (side1 === 'long' ? s > 0 : side1 === 'short' ? s < 0 : s === 0)).length;
   steps.push({ id: 'chief', section: '수석 트레이더 1차 판정', tag: side1 === 'flat' ? 'HOLD' : side1.toUpperCase(),
-    text: side1 === 'flat'
-      ? (trend ? `추세는 ${trend === 'up' ? '오름' : '내림'}(${trendTxt})인데 아직 눌림이 없어요(5분봉 RSI ${tech.rsi.toFixed(0)}). ${trend === 'up' ? `RSI ${PULL.rsiLong} 아래로 눌리면 롱` : `RSI ${PULL.rsiShort} 위로 튀면 숏`}을 봅니다.` : `추세가 엇갈려요(${trendTxt}). 추세가 한쪽으로 정리될 때까지 지켜봅니다.`)
-      : `${trendTxt} — 큰 흐름이 ${side1 === 'long' ? '위' : '아래'}인데 5분봉 RSI ${tech.rsi.toFixed(0)}로 ${side1 === 'long' ? '깊게 눌렸어요' : '크게 튀었어요'}. 추세 쪽으로 ${KO[side1]} 봅니다. 확신도 ${conf}%.` });
+    text: side1 === 'flat' ? `의견이 엇갈려요(합계 ${total.toFixed(1)}). 지금은 지켜봅니다.` : `지금은 ${side1 === 'long' ? '오르는' : '내리는'} 쪽으로 봅니다. 보고서 4개 중 ${agree}개가 같은 방향, 확신도 ${conf}%.` });
 
   const risky = [];
   const worries = [];
@@ -270,22 +266,23 @@ export function meeting(sym, d, cfg) {
   if (agree >= 3) risky.push(`보고서 ${agree}개가 같은 방향이에요`);
   if (rule && rule.signal && rule.signal.side === side1) risky.push('진입 규칙 신호도 같은 방향이에요');
   if (wx.tier === 'storm') worries.push('변동성 폭풍 — 손절이 쉽게 맞아요');
-  if (side1 !== 'flat' && Math.sign(fund.score) === -dirSign) worries.push('시장 체력은 반대 방향이에요');
-  if (side1 !== 'flat' && Math.sign(sent.score) === -dirSign) worries.push('군중 심리가 반대예요');
+  if (side1 === 'long' && tech.rsi > 65) worries.push('이미 많이 올랐어요');
+  if (side1 === 'short' && tech.rsi < 35) worries.push('이미 많이 내렸어요');
+  if (side1 !== 'flat' && Math.sign(fund.score) === (side1 === 'long' ? -1 : 1)) worries.push('시장 체력은 반대 방향이에요');
+  if (side1 !== 'flat' && Math.sign(sent.score) === (side1 === 'long' ? -1 : 1)) worries.push('군중 심리가 반대예요');
   if (!g.ok) worries.push('지금 배율로는 손절 전에 청산될 수 있어요');
   if (iss.vr < 0.6) worries.push('거래량이 말랐어요');
-  steps.push({ id: 'aggr', section: '리스크 위원회', tag: 'RISKY', text: side1 === 'flat' ? '판정이 관망이라 밀 기회가 없어요.' : `추세 방향 눌림이에요. ${(risky.length ? risky : ['1차 비중을 작게 들어가면 됩니다']).join('. ')}.` });
+  steps.push({ id: 'aggr', section: '리스크 위원회', tag: 'RISKY', text: side1 === 'flat' ? '판정이 관망이라 밀 기회가 없어요.' : `${(risky.length ? risky : ['1차 비중을 작게 들어가면 됩니다']).join('. ')}.` });
   steps.push({ id: 'safe', tag: 'SAFE', text: worries.length ? `${worries.join('. ')}.` : '특별한 위험 신호는 없어요.' });
-  // 걱정은 참고만(백테스트에서 걱정으로 거르는 건 효과가 없었음) — 청산 위험만 막음
-  const pass = side1 !== 'flat' && g.ok;
-  steps.push({ id: 'neutral', tag: 'NEUTRAL', text: side1 === 'flat' ? '관망 판정이라 위원회 안건이 없어요.' : pass ? `${worries.length ? `걱정 ${worries.length}개는 기록해 두고, ` : ''}추세 방향 눌림이라 ${KO[side1]} 판정을 통과시킵니다.` : '지금 배율로는 손절 전에 청산될 수 있어 통과시키지 않습니다.' });
+  const pass = side1 !== 'flat' && !(worries.length >= 2 && conf < 75) && g.ok;
+  steps.push({ id: 'neutral', tag: 'NEUTRAL', text: side1 === 'flat' ? '관망 판정이라 위원회 안건이 없어요.' : pass ? `걱정 ${worries.length}개지만 확신도 ${conf}%라 ${KO[side1]} 판정을 통과시킵니다.` : `걱정이 ${worries.length}개라 이번 ${KO[side1]} 판정은 통과시키지 않습니다.` });
 
   const final = pass ? side1 : 'flat';
   steps.push({ id: 'pm', section: '최종 승인', tag: final === 'flat' ? 'HOLD' : 'APPROVE',
     text: final === 'flat' ? (side1 === 'flat' ? '관망이다냥. 다음 봉을 기다려.' : '위원회를 못 넘었다냥. 관망.') : `수석 판정 ${KO[final]}을 승인한다냥. 위원회 검토를 거친 판정이야.` });
 
   const pf = final === 'flat' ? null : { entry: plan.price, sl: plan.sl, tp: plan.tp };
-  if (ev) { ev.h1 = h1; ev.m15 = m15; }
+  if (ev) ev.score = { total, tech: tech.score, fund: fund.score, iss: iss.score, sent: sent.score, debate: clamp(debate, -3, 3), rule: rule && rule.signal ? rule.signal.side : null, worries: worries.length, pass };
   return {
     sym, at: last(b5).t, ev, price: tk.last || last(b5).c, decidedAt: Date.now(), steps, final, conf: final === 'flat' ? 0 : conf, plan: pf, weather: wx.tier,
     summary: final === 'flat' ? '관망 — 지금은 기다립니다.' : `${final.toUpperCase()} — 지금은 ${final === 'long' ? '오르는' : '내리는'} 쪽으로 봅니다.`,

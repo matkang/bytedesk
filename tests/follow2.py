@@ -1,7 +1,7 @@
 import json
 from playwright.sync_api import sync_playwright
 from mock import Mock, serve, APIKEY, SECRET
-srv = serve(8133); m = Mock(); __import__('mock').use_pullback(m)  # 3.2.0 회의 '추세 눌림' 숏이 나오는 봉
+srv = serve(8133); m = Mock()
 orig = m.handle
 def h(route):
     H={'access-control-allow-origin':'*','content-type':'application/json'}

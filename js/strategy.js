@@ -39,7 +39,6 @@ export const DEFAULTS = Object.freeze({
     dayLossPct: 50,   // 하루 손실 한도(서버 실전, % 오늘 시작 잔고 · 최대 50)
     addMinConf: 75,   // 회의 추가 매수: 확신도가 이만큼은 돼야
     addConfirm: 2,    // 회의 추가 매수: 같은 방향 판정이 연달아 이만큼 나와야(한 번 더 확인)
-    officeAdd: false, // 회의 판정으로 추가 매수(3.2.0 추세 눌림 회의는 백테스트에서 추가 매수가 손해라 기본 끔)
     btcAlign: true,   // 5개 코인은 BTC 따라 움직임 → BTC 15분봉 흐름과 반대 방향 진입·추가는 안 함
     dca: [
       { stage: 2, lossPct: 25, cond: 'rsi', forcePct: 40, sizePct: 15 },
@@ -205,7 +204,7 @@ export const WEATHER = {
   storm: { icon: '⛈️', name: '폭풍', desc: '변동성 큼' },
 };
 
-// 폭풍 비중 줄임: 이번 1차 진입 비중(%) — 폭풍이고 켜져 있으면 줄임
+// 폭풍 비중 줄임: 이번 1차 진입 비중(%) — 폭풍이고 켜져 있으면 줄임(예전 pro.on 때와 같은 곳: engine.open0·앱 백테스트. '규칙+회의'의 회의 진입은 그대로)
 export function firstPctFor(pct, tier, pro) {
   return pro && pro.stormOn && tier === 'storm' ? pct * (1 - (Number(pro.stormFirstCut) || 0) / 100) : pct;
 }

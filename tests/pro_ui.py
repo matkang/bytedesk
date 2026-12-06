@@ -26,7 +26,6 @@ NEWS = {'ok': True, 'items': [
 ]}
 
 def bearish(m):
-    __import__('mock').use_pullback(m)  # 회의 '추세 눌림' 숏이 나오는 봉
     orig = m.handle
     def h(route):
         u = route.request.url
@@ -80,7 +79,7 @@ with sync_playwright() as pw:
     body = txt(pg, '#pro-body')
     check('R2 거미줄로 본 이득 — 처음엔 기록 없음', '거미줄로 본 이득' in body and '아직 기록이 없어요' in body, body[:120])
     check('R3 기본: 멀티만 켜짐(1/4) · 기능 카드 4개', txt(pg, '#pro-n') == '1/4' and len(pg.query_selector_all('.pro-f')) == 4 and pg.query_selector('[data-pro="multi"].on') is not None, txt(pg, '#pro-n'))
-    check('R4 백테스트 숫자를 그대로 보여줌(폭풍 1.13→1.17 · 거미줄 1.13→1.02 · 속도 1.02→0.96)', '1.13 → 1.17' in body and '1.13 → 1.02' in body and '1.02 → 0.96' in body)
+    check('R4 백테스트 숫자를 그대로 보여줌(거미줄 0.86→0.86 · 속도 0.97→0.95 · 폭풍은 규칙 진입만)', '0.86 → 0.86' in body and '0.97 → 0.95' in body and '규칙+회의 모드의 회의 판정 진입은 그대로' in body)
     check('R5 거미줄 설명: 10칸 · 5분 지나면 평단에 유리할 때만', '10칸' in body and '5분이 지나면 지금 값이 평단보다 유리할 때만' in body)
     check('R6 변동성 레이더: 게이지 5개(BTC 크게) · 바늘 설명', len(pg.query_selector_all('#radar svg.gauge')) == 5 and pg.query_selector('#radar svg.gauge.big') is not None and '바늘은 지금 시세 흔들림이에요' in body)
     g = pg.query_selector('#radar svg.gauge.big')
@@ -93,12 +92,12 @@ with sync_playwright() as pw:
     check('R10 폭풍 비중 줄임 켜기 → 저장 · 2/4 · 날씨 설명 바뀜', s['pro']['stormOn'] is True and txt(pg, '#pro-n') == '2/4' and '프로 1차 비중 30% 줄임' in txt(pg, '.wx-legend'), json.dumps(s['pro'])[:160])
     pg.click('[data-cut="50"]'); pg.wait_for_timeout(600)
     check('R11 줄이는 비율 50%로', idb(pg, 'settings')['pro']['stormFirstCut'] == 50 and '50% 줄임' in txt(pg, '.wx-legend'))
-    pg.click('[data-pro="web"]'); pg.wait_for_timeout(300)
+    pg.click('[data-pro="addSpeed"]'); pg.wait_for_timeout(300)
     sh = txt(pg, '#sheet')
     pg.click('#sheet [data-r="0"]'); pg.wait_for_timeout(400)
-    check('R12 거미줄 켤 때 "백테스트에선 나빠졌어요" 확인창 · 취소하면 그대로', '나빠졌어요' in sh and idb(pg, 'settings')['pro']['web'] is False, sh[:120])
-    pg.click('[data-pro="web"]'); pg.wait_for_timeout(300); confirm(pg)
-    check('R13 확인하면 거미줄 켜짐', idb(pg, 'settings')['pro']['web'] is True and pg.query_selector('[data-pro="web"].on') is not None)
+    check('R12 속도 조절 켤 때 "조금 나빠졌어요" 확인창 · 취소하면 그대로', '조금 나빠졌어요' in sh and idb(pg, 'settings')['pro']['addSpeed'] is False, sh[:120])
+    pg.click('[data-pro="web"]'); pg.wait_for_timeout(500)
+    check('R13 거미줄은 확인창 없이 바로 켜짐', idb(pg, 'settings')['pro']['web'] is True and pg.query_selector('[data-pro="web"].on') is not None and pg.query_selector('#sheet:not([hidden])') is None)
     pg.click('[data-pro="multi"]'); pg.wait_for_timeout(500)
     check('R14 멀티 끄기(확인창 없이)', idb(pg, 'settings')['pro']['multi'] is False and pg.query_selector('#sheet:not([hidden])') is None)
     # 오토 설정 화면에서 저장해도 프로 화면의 켬/끔은 그대로
@@ -165,6 +164,17 @@ with sync_playwright() as pw:
     check('M4 멀티 켬이면 BTC·ETH 둘 다 진입', ppos(pg) is not None and ppos(pg, 'ETHUSDT') is not None, str(logs(pg)[:3]))
     ctx.close()
 
+    # ── 3b. 폭풍 비중 줄임을 켜도 '규칙+회의' 모드의 회의 진입 크기는 그대로(예전과 같음) ──
+    m, ctx, pg, errs = setup(b, {'auto': {'source': 'both', 'tf': '5', 'officeTf': '5', 'maxTrades': 10, 'follow': 'off'}, 'pro': {'stormOn': True, 'stormFirstCut': 30}}, bear=True)
+    pg.click('[data-mode=trade]'); pg.wait_for_timeout(600)
+    pg.click('[data-act=autostart]'); pg.wait_for_timeout(300); confirm(pg)
+    cur = m.last(); m.bar('BTCUSDT', cur + 3, cur); pg.wait_for_timeout(4000)
+    op = [l for l in logs(pg) if l.startswith('[회의]') and '진입 ·' in l]
+    mg = float(op[0].split('증거금 ')[1].split(' ')[0]) if op else 0
+    check('S1 폭풍 비중 줄임 켬 + 폭풍이어도 규칙+회의 모드의 회의 진입은 1차 비중 그대로(잔고 10,000 × 10% ≈ 1,000)', op and '폭풍이라' not in op[0] and abs(mg - 1000) < 30, op[:1] or logs(pg)[:3])
+    check('S2 오류 없음', not errs, str(errs[:2]))
+    ctx.close()
+
     # ── 4. 회의 분석 근거 창(차트·뉴스·토론) ──
     m, ctx, pg, errs = setup(b, None, bear=True)
     pg.click('[data-mode=office]'); pg.wait_for_timeout(500)
@@ -174,7 +184,7 @@ with sync_playwright() as pw:
     if btn:
         btn.click(); pg.wait_for_timeout(1500)
         ev = txt(pg, '.evmodal')
-        for k, name in [('1H 박스', 'E2 1H 박스'), ('볼린저(20,2σ) 상단', 'E3 볼린저 상단·하단·중심'), ('EMA 20/50/200', 'E4 EMA 20/50/200'), ('15분 모멘텀', 'E5 15분 모멘텀'), ('거래량 20봉 평균 대비', 'E6 거래량 20봉 평균 대비'), ('20일선 대비', 'E7 15분봉 20선·20일선'), ('판정 기준 ①', 'E8 판정 기준(추세·RSI) 표시')]:
+        for k, name in [('1H 박스', 'E2 1H 박스'), ('볼린저(20,2σ) 상단', 'E3 볼린저 상단·하단·중심'), ('EMA 20/50/200', 'E4 EMA 20/50/200'), ('15분 모멘텀', 'E5 15분 모멘텀'), ('거래량 20봉 평균 대비', 'E6 거래량 20봉 평균 대비'), ('20일선 대비', 'E7 15분봉 20선·20일선'), ('보고서 점수 합계', 'E8 실제 판정 근거(보고서 점수 합계) 표시')]:
             check(name, k in ev, ev[:300])
         check('E9 뉴스 근거(서버에서 받아 출처·제목·원문 링크)', '코인데스크' in ev and '9만 달러' in ev and m.news_hits >= 1, ev[ev.find('뉴스 근거'):][:200])
         links = pg.eval_on_selector_all('.evmodal .ev-nw a', 'els => els.map(e => e.getAttribute("href"))')

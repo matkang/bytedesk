@@ -66,5 +66,7 @@ check('P28 일봉 있으면 20일선은 일봉으로', Number.isFinite(ev3.dev20
 const mt = meeting('BTCUSDT', { b5, b15, b60, ticker: { last: px }, oi: [], ratio: null, fng: null }, { lev: 20 });
 check('P29 회의 결과에 근거(ev) 같이 · 분석실 보고에 1시간 박스·EMA 배열·거래량', mt && mt.ev && mt.ev.box1h && /1시간 박스/.test(mt.steps[0].text) && /EMA20\/50\/200/.test(mt.steps[0].text) && /거래량 20봉 평균/.test(mt.steps[0].text), mt && mt.steps[0].text);
 
+check('P30 근거에 실제 판정 점수(합계·보고서별·규칙 신호) · 추세(참고)', mt.ev.score && Number.isFinite(mt.ev.score.total) && Number.isFinite(mt.ev.score.tech) && 'rule' in mt.ev.score && mt.ev.h1 === 'up', JSON.stringify(mt.ev.score) + ' h1 ' + mt.ev.h1);
+check('P31 판정은 예전 방식(점수 합계 ±1.5) — 합계와 판정 방향이 맞음', (mt.ev.score.total >= 1.5 ? mt.final !== 'short' : mt.ev.score.total <= -1.5 ? mt.final !== 'long' : mt.final === 'flat'), `${mt.ev.score.total} → ${mt.final}`);
 console.log(`\n총 ${total}개 중 통과 ${pass}개`);
 if (pass !== total) process.exit(1);
