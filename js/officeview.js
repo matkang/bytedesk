@@ -110,7 +110,7 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
     const pc = (v) => (p ? `${((v / p.entry - 1) * 100) >= 0 ? '+' : ''}${((v / p.entry - 1) * 100).toFixed(2)}%` : '');
     el.innerHTML = `
       <div class="vb-top"><canvas class="pix" data-p="chief"></canvas>
-        <div><b class="vb-who">캡틴 · 최종 판정</b><p class="vb-say"></p></div></div>
+        <div><b class="vb-who">Captain · 최종 판정</b><p class="vb-say"></p></div></div>
       <div class="vb-row v-${side || 'none'}">
         <div class="vb-side"><b>${side ? (side === 'flat' ? '관망' : side.toUpperCase()) : '대기'}</b>${m && m.conf ? `<small>확신 ${m.conf}%</small>` : ''}</div>
         <div class="vb-cell"><small>진입</small><b>${p ? fmtPrice(p.entry) : '—'}</b></div>
