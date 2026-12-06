@@ -1,4 +1,4 @@
-# 회의 진입 설정(수동, 3.3.5): 설정 메뉴 · 저장 · 증거금·배율·익절/손절·최소 확신도·유효 시간 · 판정 바로 진입 옮김
+# 회의 진입 설정(수동, 3.3.5 · 오토가 이어받기 3.3.6): 설정 메뉴 · 저장 · 증거금·배율·익절/손절·최소 확신도·유효 시간 · 판정 바로 진입 옮김
 import json, time
 from playwright.sync_api import sync_playwright
 from mock import Mock, serve
@@ -37,7 +37,7 @@ with sync_playwright() as pw:
     pg.fill('#m-pct', '15'); pg.click('[data-lm="fixed"]'); pg.fill('#m-lev', '10'); pg.click('[data-ex="roe"]'); pg.fill('#m-tp', '30'); pg.fill('#m-sl', '15'); pg.fill('#m-conf', '75'); pg.fill('#m-age', '60')
     pg.click('[data-act=msave]'); pg.wait_for_timeout(500)
     s = pg.evaluate(IDB, 'settings')
-    check('M6 저장', s['manual'] == {'pct': 15, 'levMode': 'fixed', 'lev': 10, 'exit': 'roe', 'tpPct': 30, 'slPct': 15, 'minConf': 75, 'maxAgeMin': 60} and s['auto']['follow'] == 'off', json.dumps(s.get('manual')))
+    check('M6 저장', s['manual'] == {'pct': 15, 'levMode': 'fixed', 'lev': 10, 'exit': 'roe', 'tpPct': 30, 'slPct': 15, 'minConf': 75, 'maxAgeMin': 60, 'adopt': False} and s['auto']['follow'] == 'off', json.dumps(s.get('manual')))
     pg.goto(URL); pg.wait_for_timeout(1500); pg.click('[data-mode=trade]'); pg.wait_for_timeout(1200)
     t = pg.inner_text('#verdictmini')
     check('M7 확신도 70% < 75% → 진입 버튼 숨김 + 이유', not pg.query_selector('[data-act=follow]') and '확신도 70%라 진입 버튼을 숨겼어요' in t, t[-120:])
@@ -62,12 +62,17 @@ with sync_playwright() as pw:
     pg.goto(URL + '#manual'); pg.wait_for_timeout(600)
     pg.click('[data-fol="paper"]'); pg.click('[data-act=msave]'); pg.wait_for_timeout(500)
     check('M13 판정 바로 진입 저장(모의만) · 다른 설정 그대로', pg.evaluate(IDB, 'settings')['auto']['follow'] == 'paper' and pg.evaluate(IDB, 'settings')['manual']['minConf'] == 75)
+    t = pg.inner_text('#m-adopt')
+    check('M13b 오토가 이어받기 카드(기본 끔)', '오토가 이어받기' in t and 'on' in pg.get_attribute('[data-ad="off"]', 'class'), t[:80])
+    pg.click('[data-ad="on"]'); pg.click('[data-act=msave]'); pg.wait_for_timeout(500)
+    s = pg.evaluate(IDB, 'settings')
+    check('M13c 이어받기 켬 저장 · 다른 설정 그대로', s['manual']['adopt'] is True and s['manual']['minConf'] == 75 and s['auto']['follow'] == 'paper')
     pg.goto(URL + '#auto'); pg.wait_for_timeout(600); pg.click('#auto-body [data-act="save"]'); pg.wait_for_timeout(500)
     s = pg.evaluate(IDB, 'settings')
     check('M14 오토 설정 저장해도 회의 진입 설정·판정 바로 진입 그대로', s['auto']['follow'] == 'paper' and s['manual']['pct'] == 15, json.dumps(s.get('manual')))
     pg.goto(URL + '#manual'); pg.wait_for_timeout(600); pg.click('[data-act=mdefaults]'); pg.wait_for_timeout(500)
     s = pg.evaluate(IDB, 'settings')
-    check('M15 기본값으로 → 회의 진입 설정만 기본값(판정 바로 진입은 그대로)', s['manual']['pct'] == 0 and s['manual']['exit'] == 'plan' and s['auto']['follow'] == 'paper')
+    check('M15 기본값으로 → 회의 진입 설정만 기본값(판정 바로 진입은 그대로)', s['manual']['pct'] == 0 and s['manual']['adopt'] is False and s['manual']['exit'] == 'plan' and s['auto']['follow'] == 'paper')
     check('M16 오류 없음', not errs, str(errs[:2]))
     b.close()
 srv.shutdown()

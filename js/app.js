@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.3.5';
+const VERSION = '3.3.6';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1037,7 +1037,7 @@ function renderPos() {
   const lp = livePnl(p);
   const mine = S.run && S.run.trades && S.run.trades[ui.sym];
   el.innerHTML = `<section class="card pos ${p.side}">
-    <div class="card-h"><b>${p.side === 'long' ? '롱' : '숏'} ${p.lev}배</b>${mine ? `<span class="tag">오토 ${mine.stage}차</span>` : '<span class="tag dim">직접</span>'}</div>
+    <div class="card-h"><b>${p.side === 'long' ? '롱' : '숏'} ${p.lev}배</b>${mine ? `<span class="tag">${mine.adopted ? '오토(이어받음)' : `오토 ${mine.stage}차`}</span>` : '<span class="tag dim">직접</span>'}</div>
     <div class="roe-big" id="roebig"></div>
     <div class="grid4">
       <div><small>수량</small>${p.size}</div><div><small>평단</small>${fmtPrice(p.avg)}</div>
@@ -1103,15 +1103,16 @@ function renderAuto() {
   if (run) {
     const left = Math.max(0, S.run.until - Date.now());
     const trades = Object.entries(S.run.trades || {});
+    const ownN = trades.filter(([, t]) => !t.adopted).length; // 이어받은 회의 포지션은 오토 횟수에 안 셈
     const elsewhere = S.run.env === 'live' && S.run.runner !== 'server' && S.run.device && S.run.device !== DEVICE_ID && Date.now() - (S.run.hb || 0) <= 180e3;
     body = `<p class="st on">⚡ 오토 모드 중 — ${S.run.symbols.map(short).join('·')} · ${TF_NAME[a.tf || '5']}</p>
       ${elsewhere ? `<p class="dim small">📱 ${esc(S.run.deviceName || '다른 기기')}에서 돌리는 중 — 이 기기는 보기만 해요. 그 기기가 3분 넘게 꺼져 있으면 이 기기가 이어받아요(이 앱이 켜져 있을 때).</p>` : S.run.env === 'live' && S.run.runner !== 'server' ? `<p class="dim small">📱 실전 오토는 이 기기가 돌려요 — 앱을 꺼 두면 멈춰 있다가, 다른 기기가 켜져 있으면 그 기기가 이어받아요.</p>${cloud.enabled() ? '' : `<p class="warn" id="dup-warn">${DUP_WARN}</p>`}` : ''}
-      <p class="dim">오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + trades.length}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${trades.length}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
+      <p class="dim">오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + ownN}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${ownN}${trades.length > ownN ? ` · 이어받음 ${trades.length - ownN}` : ''}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
       ${S.run.pauseUntil && S.run.pauseUntil > Date.now() ? `<p class="warn" id="brake-on">⏸ 손실 브레이크 — 한국 시간 ${new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16)}까지 새 진입을 쉬어요(열린 포지션 관리는 계속)</p>
       <button type="button" class="btn ghost" data-act="brakeoff" id="brake-off">손실 브레이크 풀기</button>` : ''}
       <p class="dim">${autoSummary(a)}</p>
       ${a.btcAlign !== false && engine.marketNow() !== undefined ? `<p class="dim small">BTC 흐름(15분봉): ${engine.marketNow() === 'up' ? '오름 → 롱만 들어가요' : engine.marketNow() === 'down' ? '내림 → 숏만 들어가요' : '애매함 → 양쪽 다 봐요'}</p>` : ''}
-      ${trades.length ? `<p>${trades.map(([s, t]) => `${short(s)} ${t.side === 'long' ? '롱' : '숏'} ${t.stage}차${t.web && t.web.n > 1 ? ` · 거미줄 ${t.web.done}/${t.web.n}칸` : ''}`).join(' · ')}</p>` : '<p class="dim">신호 기다리는 중</p>'}
+      ${trades.length ? `<p>${trades.map(([s, t]) => `${short(s)} ${t.side === 'long' ? '롱' : '숏'} ${t.adopted ? '이어받음' : `${t.stage}차`}${t.web && t.web.n > 1 ? ` · 거미줄 ${t.web.done}/${t.web.n}칸` : ''}`).join(' · ')}</p>` : '<p class="dim">신호 기다리는 중</p>'}
       ${!sync.isLeader() ? `<p class="warn">⇄ 지금 ${esc(sync.info.other || '다른 기기')}에서 오토 모드가 돌고 있어요. 이 기기는 보기만 해요. 여기서 주문하거나 멈추면 이 기기가 넘겨받아요.</p>` : ''}
       ${serverRuns() ? `<p class="dim">☁ 24시간 서버가 1분마다 판단해요 — 폰·패드를 꺼도 계속돼요 · ${beatText()}</p>` : `<p class="warn">이 화면을 켜 두세요. 화면이 꺼지거나 다른 앱으로 가면 새 진입·추가 진입을 하지 않아요(바이비트에 걸린 익절·손절은 그대로 작동).</p>`}
       <button type="button" class="btn danger" data-act="autostop">오토 모드 멈추기</button>`;
@@ -2106,7 +2107,7 @@ const RENDER = {
     const M = manualCfg();
     const a = S.settings.auto;
     let fol = a.follow || 'paper';
-    let lm = M.levMode; let ex = M.exit;
+    let lm = M.levMode; let ex = M.exit; let ad = M.adopt ? 'on' : 'off';
     const seg = (key, cur, opts) => `<div class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button type="button" data-${key}="${v}" class="${cur === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     const fld = (id, label, v, min, max, step, unit) => `<label class="field"><span>${label}</span><input type="number" id="${id}" value="${v}" min="${min}" max="${max}" step="${step}" inputmode="decimal"><em>${unit}</em></label>`;
     el.innerHTML = `<p class="dim small">사무실에서 <b>직접 회의를 열고</b> 나온 판정으로 진입할 때 쓰는 설정이에요. 오토 모드(자동 회의)는 오토 모드 설정을 따라요.</p>
@@ -2130,14 +2131,18 @@ const RENDER = {
         ${fld('m-conf', '최소 확신도', M.minConf, 0, 95, 5, '% 이상')}
         ${fld('m-age', '판정 유효 시간', M.maxAgeMin, 5, 240, 5, '분')}
         <p class="dim small">확신도가 낮거나 유효 시간이 지난 판정은 진입 버튼을 숨기고, 판정 바로 진입도 안 해요. 0% = 제한 없음.</p></section>
+      <section class="card" id="m-adopt"><div class="card-h"><b>오토가 이어받기</b></div>
+        ${seg('ad', ad, [['off', '끔'], ['on', '켬']])}
+        <p class="dim">켜면 직접 연 회의 포지션(진입 버튼·판정 바로 진입)을 <b>오토 모드가 이어받아</b> 오토 설정대로 관리해요 — 같은 방향 판정·신호가 나오면 추가 매수, 익절·손절이 빠지면 다시 걸기.</p>
+        <p class="dim small">오토가 그 코인을 돌리고 있을 때(같은 모의/실전)만 · 진입 뒤 24시간 안 포지션만. 이어받은 매매는 오토 하루 횟수·손실 브레이크엔 안 세요. 익절·손절이 둘 다 걸려 있으면 그 가격을 지키고, 없으면 오토 물타기·익절 %·손절 방식으로 관리해요.</p></section>
       <div class="row2"><button type="button" class="btn ghost" data-act="mdefaults">기본값으로</button><button type="button" class="btn primary" data-act="msave">저장</button></div>`;
     el.onclick = async (e) => {
-      const sb = e.target.closest('[data-fol],[data-lm],[data-ex]');
+      const sb = e.target.closest('[data-fol],[data-lm],[data-ex],[data-ad]');
       if (sb) {
         if (sb.dataset.fol) {
           if (sb.dataset.fol === 'all' && fol !== 'all' && !(await confirmSheet('실전에서도 판정 바로 진입', ['실전일 때 회의 판정이 나오면 확인 없이 실제 돈으로 바로 주문해요.', '원금 손실이 날 수 있어요.'], '켜기', true))) return;
           fol = sb.dataset.fol;
-        } else if (sb.dataset.lm) lm = sb.dataset.lm; else ex = sb.dataset.ex;
+        } else if (sb.dataset.lm) lm = sb.dataset.lm; else if (sb.dataset.ad) ad = sb.dataset.ad; else ex = sb.dataset.ex;
         sb.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === sb));
         return;
       }
@@ -2147,7 +2152,7 @@ const RENDER = {
       if (b.dataset.act !== 'msave') return;
       const n = (id, min, max) => { const v = Number($(`#${id}`).value); if (!Number.isFinite(v)) throw new Error('숫자를 확인하세요'); return Math.min(max, Math.max(min, v)); };
       try {
-        const manual = { pct: Math.round(n('m-pct', 0, 50)), levMode: lm, lev: Math.round(n('m-lev', 1, 100)), exit: ex, tpPct: n('m-tp', 1, 500), slPct: n('m-sl', 1, 99), minConf: Math.round(n('m-conf', 0, 95)), maxAgeMin: Math.round(n('m-age', 5, 240)) };
+        const manual = { pct: Math.round(n('m-pct', 0, 50)), levMode: lm, lev: Math.round(n('m-lev', 1, 100)), exit: ex, tpPct: n('m-tp', 1, 500), slPct: n('m-sl', 1, 99), minConf: Math.round(n('m-conf', 0, 95)), maxAgeMin: Math.round(n('m-age', 5, 240)), adopt: ad === 'on' };
         S.settings = { ...S.settings, manual, auto: { ...S.settings.auto, follow: fol } };
         await saveSettings(); toast('회의 진입 설정을 저장했어요');
       } catch (err) { toast(err.message, true); }

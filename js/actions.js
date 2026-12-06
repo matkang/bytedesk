@@ -31,7 +31,7 @@ export async function openManual({ sym, side, pct, lev, tpPct, slPct, tpPrice: t
   if (tp && (Number(tp) - px) * dir <= 0) throw new Error('지금 가격이 이미 목표가를 넘었어요 — 회의를 다시 열어주세요');
   if (sl && (px - Number(sl)) * dir <= 0) throw new Error('지금 가격이 이미 손절가를 넘었어요 — 회의를 다시 열어주세요');
   await S.client.marketOrder({ symbol: sym, side: side === 'long' ? 'Buy' : 'Sell', qty: roundStep(plan.qty, inst.step), tp, sl });
-  await tagTrade(sym, src);
+  await tagTrade(sym, src, { side, hand: 1 }); // hand = 사람이 직접 연 진입(오토 '이어받기'가 찾음)
   log('open', sym, `[${slAt ? '판정' : '수동'}] ${short(sym)} ${side === 'long' ? '롱' : '숏'} · ${lev}배 · 증거금 ${plan.margin.toFixed(2)} ${unit()}${tp ? ` · 익절 ${tp}` : ''}${sl ? ` · 손절 ${sl}` : ''}`);
 }
 

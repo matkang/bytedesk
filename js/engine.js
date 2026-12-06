@@ -150,7 +150,8 @@ export async function start(opts) {
     count: countToday,
     trades: carried, // sym → { side, stage, openedAt, lastAddAt, web? }
     env: S.client.env,
-    ...(S.run && S.run.webStat && S.run.env === S.client.env ? { webStat: S.run.webStat } : {}), // 거미줄로 본 이득은 다시 켜도 이어서 셈
+    ...(S.run && S.run.webStat && S.run.env === S.client.env ? { webStat: S.run.webStat } : {}),
+    ...(S.run && S.run.adopted && S.run.env === S.client.env ? { adopted: S.run.adopted } : {}), // 이미 이어받았던 진입은 다시 안 잡음 // 거미줄로 본 이득은 다시 켜도 이어서 셈
     ...(S.client.env === 'live' && runnerFn() === 'server' ? { runner: 'server' } : deviceId ? { device: deviceId, deviceName, hb: Date.now() } : {}),
   };
   // 이미 열려 있는 포지션은 내 매매가 아님 — 건드리지 않음
@@ -208,7 +209,7 @@ async function watchdog() {
   }
   // 거미줄 진입: 남은 칸이 있으면 지금 가격으로 채울 차례인지 봄
   for (const [sym, t] of Object.entries(S.run.trades)) if (t.web && t.web.done < t.web.n && posOf(sym)) serial(sym, () => webFill(sym));
-  const busy = Object.keys(S.run.trades).length;
+  const busy = ownN(); // 이어받은 매매만 남았으면 시간 끝에 멈춤(그 포지션은 걸린 익절·손절대로)
   if (timeUp() && !busy) await stop('정한 시간이 끝남');
   else if (S.run.count >= S.run.maxTrades && !S.run.fullLogged) { // 오늘 횟수 끝 → 멈추지 않고 내일 0시까지 새 진입만 쉼
     S.run.fullLogged = true; await saveRun();
@@ -224,7 +225,7 @@ async function finish(sym) {
   try { await refreshFn(); } catch { /* 무시 */ }
   if (posOf(sym)) return; // 다시 보니 아직 있음
   delete S.run.trades[sym];
-  S.run.count += 1;
+  if (!t.adopted) S.run.count += 1;
   await saveRun();
   let pnlTxt = '';
   let pnl = NaN;
@@ -234,8 +235,8 @@ async function finish(sym) {
     if (c) pnl = Number(c.pnl);
     if (c) pnlTxt = ` · 손익 ${c.pnl >= 0 ? '+' : ''}${c.pnl.toFixed(2)} ${unit()}`;
   } catch { /* 무시 */ }
-  log('close', sym, `${short(sym)} ${t.side === 'long' ? '롱' : '숏'} 종료 (${t.stage}차까지)${pnlTxt} — 오늘 ${S.run.count}/${S.run.maxTrades}회`);
-  await lossBrake(pnl);
+  log('close', sym, `${short(sym)} ${t.side === 'long' ? '롱' : '숏'} 종료 (${t.stage}차까지)${pnlTxt} — ${t.adopted ? '이어받은 회의 포지션(오토 횟수엔 안 셈)' : `오늘 ${S.run.count}/${S.run.maxTrades}회`}`);
+  if (!t.adopted) await lossBrake(pnl);
 }
 
 // 손실 브레이크: 오토 거래가 연달아 손실로 끝나면 정한 시간 동안 새 진입만 쉼(손익을 모르면 세지 않음)
@@ -340,11 +341,11 @@ async function step(sym, due = ['rule', 'office']) {
     return;
   }
   if (t && !pos) { await finish(sym); return; }
-  if (pos) return; // 직접 연 포지션 — 건드리지 않음
+  if (pos) { await adopt(sym, pos); return; } // 직접 연 포지션 — 건드리지 않음(회의 진입 설정 '오토가 이어받기'를 켠 회의 포지션만 오토가 맡음)
 
   // 새 진입 — 같은 5분봉으로는 한 번만 판단(앱 복귀 따라잡기·중복 호출에 같은 신호로 두 번 들어가지 않게)
   await rollDay();
-  if (timeUp() || S.run.count + Object.keys(S.run.trades).length >= S.run.maxTrades) return;
+  if (timeUp() || S.run.count + ownN() >= S.run.maxTrades) return;
   if (paused()) return; // 손실 브레이크 중 — 새 진입만 쉼
   S.run.seen = S.run.seen || {};
   if ((cfg.source || 'rule') === 'both') { await stepBoth(sym, due, an, cfg); return; }
@@ -371,6 +372,35 @@ async function step(sym, due = ['rule', 'office']) {
 
 // 회의 첫 진입 전 한 번 더: ① 확신도가 기준(기본 65%) 이상 ② 같은 방향 판정이 연달아(기본 1번 = 한 번이면 됨) 나와야
 //   통과하면 기록용 { conf, side, votes } · 아니면 null(이유는 기록에 남김)
+// ── 오토가 이어받기(회의 진입 설정(수동) adopt): 사무실에서 직접 연 회의 포지션을 오토가 맡아 관리(추가 매수·익절/손절)
+//   찾는 법: 이 코인의 가장 최근 진입 꼬리표가 '직접 연 회의 진입'(src office + hand)이고 방향이 같고 24시간 안 · 그 진입을 아직 안 이어받았을 때
+//   이어받은 매매(adopted)는 오토 하루 횟수·손실 브레이크·멀티 포지션 끔 계산엔 안 셈(오토 새 진입 횟수·크기는 예전 그대로)
+const ADOPT_MS = 24 * 3600e3;
+export function handTag(sym, pos) {
+  let best = null;
+  for (const x of S.tags || []) if (x.sym === sym && (!best || x.at > best.at)) best = x;
+  if (!best || best.src !== 'office' || !best.hand || best.side !== pos.side) return null;
+  if (Date.now() - best.at > ADOPT_MS) return null;
+  if (pos.openedAt && pos.openedAt > best.at + 60e3) return null; // 꼬리표보다 나중에 열린 포지션 — 다른 곳에서 연 것
+  if (S.run.adopted && S.run.adopted[sym] === best.at) return null; // 이미 한 번 이어받았던 진입
+  return best;
+}
+async function adopt(sym, pos) {
+  const M = S.settings.manual;
+  if (!M || !M.adopt) return false;
+  const tag = handTag(sym, pos);
+  if (!tag) return false;
+  S.run.adopted = { ...(S.run.adopted || {}), [sym]: tag.at };
+  // 익절·손절이 둘 다 걸려 있으면 그 가격을 지킴(회의 방식: 빠지면 다시 걸기) · 아니면 오토 규칙 방식(물타기·익절 %·손절)으로 관리
+  const keep = pos.tp > 0 && pos.sl > 0;
+  S.run.trades[sym] = { side: pos.side, stage: 1, openedAt: Date.now(), lev: pos.lev, src: 'office', adopted: true, ...(keep ? { tp: Number(pos.tp), sl: Number(pos.sl) } : {}) };
+  await saveRun();
+  log('info', sym, `[회의] ${short(sym)} ${pos.side === 'long' ? '롱' : '숏'} 직접 연 회의 포지션을 오토가 이어받았어요 — 같은 방향 판정·신호가 나오면 오토 설정대로 추가 매수해요${keep ? ` · 익절 ${pos.tp} · 손절 ${pos.sl} 그대로` : ''}`);
+  return true;
+}
+// 오토가 직접 연 매매 수(이어받은 매매 빼고)
+const ownN = () => Object.values(S.run.trades || {}).filter((t) => !t.adopted).length;
+
 async function officeGate(sym, m, cfg, tfMs) {
   S.run.ovote = S.run.ovote || {};
   if (!m || m.final === 'flat') { if (S.run.ovote[sym]) { delete S.run.ovote[sym]; await saveRun(); } return null; }
@@ -548,7 +578,7 @@ async function againstMarket(sym, side, tag, what = '진입') {
 let opening = null;
 function multiBlocked(sym, tag) {
   if (!S.settings.pro || S.settings.pro.multi !== false) return false;
-  const other = Object.keys(S.run.trades).find((x) => x !== sym) || (opening && opening !== sym ? opening : null);
+  const other = Object.keys(S.run.trades).find((x) => x !== sym && !S.run.trades[x].adopted) || (opening && opening !== sym ? opening : null);
   if (!other) return false;
   log('info', sym, `[${tag}] ${short(sym)} 진입 신호지만 멀티 포지션이 꺼져 있어 건너뜀(${short(other)} 포지션 관리 중)`);
   return true;
