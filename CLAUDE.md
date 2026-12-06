@@ -57,7 +57,7 @@
 - 준비: `pip install playwright && playwright install chromium` · Node 18+ · Deno.
 - `cd tests && python3 full.py`(114개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리), `pro_ui.py`(프로 화면 켬/끔·레이더·거미줄 진입·폭풍 줄임·멀티 끔·뉴스 반영·분석 근거 창).
 - 단위: `node add_unit.mjs`, `node unit.mjs`, `node pro_unit.mjs`(폭풍 줄임·거미줄 계산·설정 옮기기·분석 근거·뉴스 점수).
-- 회의 백테스트: `node office_bt_fetch.mjs`(바이비트 과거 봉 → `tests/bt_data/`, 바이비트가 막힌 곳에선 못 받음) → `node office_bt.mjs [변형...]`(구간별 승률·손익비 비교). 회의 판정을 바꿀 땐 이걸로 예전과 비교. 서버: `cd server && deno run -A live_test.ts`.
+- 회의 백테스트: `node office_bt_fetch.mjs`(바이비트 과거 봉 → `tests/bt_data/`, 바이비트가 막힌 곳에선 못 받음) → `node office_bt.mjs [변형...]`(구간별 승률·손익비 비교). 회의 판정을 바꿀 땐 이걸로 예전과 비교(`LEV=30`·`LAST=30`·`BYSYM=1`·`BTCSPLIT=1` = BTC 흐름 같음·애매·반대로 나눔). 'BTC 흐름과 같은 방향만' 켬/끔: 회의는 `node office_bt.mjs base BTC끔 추가매수포함 추가매수+BTC끔`, 규칙 진입은 `node btc_align_bt.mjs`(앱 `backtest.simulate`, 형 오토 설정). 서버: `cd server && deno run -A live_test.ts`.
 - 각 테스트는 끝에 `총 N개 중 통과 M개`를 찍음. 새 기능엔 테스트를 같이 추가.
 
 ## 지켜온 원칙

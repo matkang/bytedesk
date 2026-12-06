@@ -9,7 +9,7 @@ import { ema, rsi, atr, bb } from '../js/ind.js';
 const DIR = new URL('./bt_data/', import.meta.url);
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json'));
 const D = Object.fromEntries(files.map((f) => { const j = JSON.parse(readFileSync(new URL(f, DIR))); return [j.sym, j]; }));
-const LEV = 20;
+const LEV = Number(process.env.LEV || 20); // 배율(형 설정 30배로 보려면 LEV=30)
 const FEE = process.env.FEE != null ? Number(process.env.FEE) : 0.055 * 2; // 시장가 수수료 왕복(%, 명목 기준)
 const cfg = { ...DEFAULTS.auto, lev: LEV };
 
@@ -120,7 +120,7 @@ function simulate(sym, vs, v) {
           const avg = units.reduce((a2, u) => a2 + u, 0) / units.length;
           const prog = (b.c - avg) / (curTp - avg);
           const btcBad = y.mkt && ((y.mkt === 'up' && side === 'short') || (y.mkt === 'down' && side === 'long'));
-          if (prog < 0.6 && !btcBad) {
+          if (prog < 0.6 && (v.noBtc || !btcBad)) { // noBtc = 'BTC 흐름과 같은 방향만' 끔
             units.push(b.c); lastAdd = k; votes = 0;
             const dd = Math.abs(y.m.plan.sl - y.m.plan.entry) / y.m.plan.entry;
             curSl = b.c * (1 - dir * dd); curTp = b.c * (1 + dir * dd * rr);
@@ -139,7 +139,7 @@ function simulate(sym, vs, v) {
     if (exit == null) { if (!v.maxBars || k > d.k5.length - 1) break; exit = d.k5[maxK].c; k = maxK; } // 데이터 끝 = 버림, 시간 제한 = 종가 청산
     const w0 = v.storm && x.tier === 'storm' ? 1 - v.storm / 100 : 1; // 폭풍 비중 줄임: 이 거래 크기 비율
     const movePct = units.reduce((a2, u) => a2 + dir * (exit / u - 1) * 100 - FEE, 0) * w0;
-    trades.push({ sym, side, conf: m.conf, at: x.T, bars: k - x.i, movePct, roe: movePct * LEV, w: w0, tier: x.tier, slPct: slD / entry * 100, adds: units.length - 1 });
+    trades.push({ sym, side, conf: m.conf, at: x.T, bars: k - x.i, movePct, roe: movePct * LEV, w: w0, tier: x.tier, slPct: slD / entry * 100, adds: units.length - 1, mkt: x.mkt });
     busyUntil = k;
   }
   return trades;
@@ -200,6 +200,10 @@ export const VARIANTS = {
   'agree2': { filter: (x) => x.agree >= 2 },
   'h1같은방향': { filter: (x, s) => (s === 'long' ? x.h1 === 'up' : x.h1 === 'down') },
   'BTC뚜렷할때만': { filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') },
+  // ── 'BTC 흐름과 같은 방향만'(btcAlign) 켬/끔 비교: base·추가매수포함 = 켬(앱 기본) ──
+  'BTC끔': { noBtc: true },
+  '추가매수+BTC끔': { adds: true, noBtc: true },
+  '추가매수+BTC뚜렷': { adds: true, filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') },
   'RSI극단피함': { filter: (x, s) => (s === 'long' ? x.rsi < 65 : x.rsi > 35) },
   '걱정0~1': { filter: (x) => x.worries <= 1 },
   '숏만': { filter: (x, s) => s === 'short' },
@@ -280,6 +284,20 @@ if (process.env.LAST) {
   for (const [name, v] of Object.entries(V)) {
     const all = Object.keys(D).flatMap((s) => simulate(s, pre[s], v)).filter((t) => t.at >= from);
     for (const side of ['long', 'short']) { const x = stats(all.filter((t) => t.side === side)); console.log(`최근${process.env.LAST}일`, name, side, JSON.stringify(x)); }
+  }
+}
+
+// BTC 흐름으로 나눠 보기: BTCSPLIT=1 node office_bt.mjs BTC끔 — 진입 때 BTC 15분 흐름이 같음·애매·반대(켜면 빠지는 거래)
+if (process.env.BTCSPLIT) {
+  const rel = (t) => (!t.mkt ? 'mid' : (t.mkt === 'up') === (t.side === 'long') ? 'same' : 'against');
+  const P2 = [Date.UTC(2026, 7, 15), Date.UTC(2026, 9, 4)];
+  for (const [name, v] of Object.entries(V)) {
+    const all = Object.keys(D).flatMap((s) => simulate(s, pre[s], v));
+    for (const k of ['same', 'mid', 'against']) {
+      const a = all.filter((t) => rel(t) === k); const x = stats(a);
+      const per = [a.filter((t) => t.at < P2[0]), a.filter((t) => t.at >= P2[0] && t.at < P2[1]), a.filter((t) => t.at >= P2[1])].map((b) => { const y = stats(b); return `${y.n}/${y.win ?? '-'}%/PF${y.pf ?? '-'}`; }).join(' · ');
+      console.log('BTC흐름', name, { same: '같음', mid: '애매', against: '반대' }[k], `${x.n}번 · 승률 ${x.win}% · 평균ROE ${x.avgRoe}% · PF ${x.pf} | 옆 · 오름 · 폭락 ${per}`);
+    }
   }
 }
 
