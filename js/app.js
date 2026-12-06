@@ -132,6 +132,22 @@ async function onPosOpened(list, whileAway) {
   notify(title, lines.join('\n'));
   try { navigator.vibrate && navigator.vibrate(150); } catch { /* 무시 */ }
 }
+// 손실 브레이크가 새로 걸리면 화면 알림(아래쪽 알림 + 휴대폰 알림 + 진동) — 서버가 건 것도(동기화로 받음) 한 번만
+function brakeAlert() {
+  const r = S.run;
+  if (!r || !r.on || !(r.pauseUntil > Date.now())) return;
+  const k = `brakeSeen:${r.env || 'paper'}`;
+  if (Number(localStorage.getItem(k)) === r.pauseUntil) return;
+  localStorage.setItem(k, String(r.pauseUntil));
+  const until = new Date(r.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16);
+  const line = `${r.env === 'live' ? '[실전] ' : ''}연달아 손실이 나서 한국 시간 ${until}까지 새 진입을 쉬어요. 열린 포지션 관리는 계속해요 — 오토 카드에서 바로 풀 수 있어요`;
+  // 브레이크는 거래가 끝난 순간 걸려서 '포지션이 닫혔어요' 알림과 겹침 → 화면 알림은 그 뒤에 한 번 더
+  toast(`⏸ 손실 브레이크 — ${line}`, true, 8000);
+  setTimeout(() => toast(`⏸ 손실 브레이크 — ${line}`, true, 8000), 7000);
+  notify('⏸ 손실 브레이크', line);
+  sfx.play('loss');
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch { /* 무시 */ }
+}
 function showCloseAlert(title, lines) {
   const el = $('#closealert');
   const prev = el.hidden ? [] : [...el.querySelectorAll('.ca-lines p')].map((p) => p.textContent);
@@ -2288,6 +2304,7 @@ async function boot() {
   await applyMode();
 
   on((what) => {
+    if (what === 'run') brakeAlert();
     renderStrip();
     updateOffice(what);
     if (!$('#panel-trade').hidden) {

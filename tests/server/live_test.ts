@@ -305,5 +305,19 @@ for (let i = 0; i < 7; i++) rb = await core.tickHealth(false, true, 'Bybit 장�
 ok('V8 잘 돌던 버전에서 오류(바이비트 장애 등)는 되돌리지 않음', rb === null && (await core.mods()).commit === C_A);
 PIN = C_C; core.recheckSoon(); MM = await core.mods();
 ok('V9 고친 새 커밋을 올리면 다시 따라감', MM.commit === C_C);
+// ⑪ 손실 브레이크 텔레그램: 새 브레이크마다 한 번
+DB.notify = DB.notify || [];
+DB.notify.push({ user_id: 'bk', tg_token: 'tok', tg_chat: 'chat', sent: [] });
+const tg0 = TG.length;
+const runK = { on: true, env: 'live', pauseUntil: Date.now() + 2 * 3600e3 };
+await core.brakeAlert('bk', await core.getNotify('bk'), runK, [{ text: '손실 브레이크 — 연달아 3번 손실이라 2시간 동안(한국 시간 14:26까지) 새 진입을 쉬어요' }]);
+ok('BK1 브레이크 걸리면 텔레그램(실전 표시·연속 손실 수·풀기 안내)', TG.length === tg0 + 1 && /^⏸ \[실전\] 손실 브레이크 — 연달아 3번 손실이라 한국 시간 \d\d:\d\d까지/.test(TG[TG.length - 1]) && /손실 브레이크 풀기/.test(TG[TG.length - 1]), String(TG[TG.length - 1]));
+await core.brakeAlert('bk', await core.getNotify('bk'), runK, []);
+ok('BK2 같은 브레이크는 한 번만', TG.length === tg0 + 1, String(TG.length - tg0));
+await core.brakeAlert('bk', await core.getNotify('bk'), { ...runK, pauseUntil: Date.now() - 1000 }, []);
+await core.brakeAlert('bk', await core.getNotify('bk'), { ...runK, on: false, pauseUntil: Date.now() + 5e6 }, []);
+ok('BK3 끝난 브레이크·꺼진 오토는 안 보냄', TG.length === tg0 + 1);
+await core.brakeAlert('bk', await core.getNotify('bk'), { ...runK, env: 'paper', pauseUntil: runK.pauseUntil + 5e6 }, []);
+ok('BK4 새로 걸린 브레이크는 다시 알림(모의 표시)', TG.length === tg0 + 2 && /^⏸ \[모의\] 손실 브레이크 — 연달아 손실이 나서/.test(TG[TG.length - 1]), String(TG[TG.length - 1]));
 console.log(`\n총 ${pass + fail}개 중 통과 ${pass}개`);
 Deno.exit(0);

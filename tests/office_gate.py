@@ -121,6 +121,12 @@ with sync_playwright() as pw:
     m.price('BTCUSDT', round(p['sl'] + 5, 1)); pg.wait_for_timeout(1200); ff(pg, 50)
     run = idb(pg, 'run') or {}
     check('G13 손절로 끝남 → 손실 브레이크(2시간 새 진입 쉼) 기록', not ppos(pg) and run.get('pauseUntil', 0) > 0 and any('손실 브레이크' in l for l in logs(pg)), str(logs(pg)[:3]))
+    tt = pg.inner_text('#toast') if pg.query_selector('#toast') else ''
+    seen = pg.evaluate("localStorage.getItem('brakeSeen:paper')")
+    check('G13b 브레이크 걸리면 화면 알림(아래쪽 알림)', ('손실 브레이크' in tt) and seen and int(seen) == run.get('pauseUntil'), tt[:120] + ' / ' + str(seen))
+    pg.reload(); pg.wait_for_timeout(1500); pg.click('[data-mode=trade]'); pg.wait_for_timeout(1500)
+    tt2 = pg.inner_text('#toast') if pg.query_selector('#toast') else ''
+    check('G13c 같은 브레이크는 다시 열어도 또 안 알림', '손실 브레이크' not in tt2, tt2[:120])
     ff(pg, 5 * 60); cur = m.last(); m.bar('BTCUSDT', cur + 3, cur); pg.wait_for_timeout(4000)
     check('G14 쉬는 동안 판정이 나와도 새 진입 안 함 · 오토 카드에 표시', not ppos(pg) and '손실 브레이크' in txt(pg, '#autocard'), str(logs(pg)[:3]) + txt(pg, '#autocard')[-120:])
     check('G14b 브레이크 중 오토 카드에 "손실 브레이크 풀기" 버튼', pg.query_selector('#brake-off') is not None)

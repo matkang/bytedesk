@@ -293,6 +293,20 @@ export async function tgSend(n: any, text: string) {
   try { await tgCall(n.tg_token, 'sendMessage', { chat_id: n.tg_chat, text, disable_web_page_preview: true }); } catch { /* 알림 실패는 매매에 영향 없음 */ }
 }
 
+// 손실 브레이크 알림: 새로 걸린 브레이크(run.pauseUntil)마다 한 번(notify.sent에 'brake|시각' 기록) — 기기가 건 것도 동기화된 run으로 알아챔
+export async function brakeAlert(uid: string, n: any, run: any, logs: any[]) {
+  if (!run || !run.on || !(Number(run.pauseUntil) > Date.now())) return;
+  const key = `brake|${run.pauseUntil}`;
+  const sent: string[] = Array.isArray(n.sent) ? n.sent : [];
+  if (sent.includes(key)) return;
+  await putNotify(uid, { sent: [...sent, key].slice(-200) });
+  n.sent = [...sent, key];
+  const until = new Date(Number(run.pauseUntil) + 9 * 3600e3).toISOString().slice(11, 16);
+  const why = ((logs || []).find((l: any) => /^손실 브레이크 —/.test(l.text)) || {}).text;
+  const m = why && why.match(/연달아 (\d+)번 손실/);
+  await tgSend(n, `⏸ ${run.env === 'live' ? '[실전] ' : '[모의] '}손실 브레이크 — ${m ? `연달아 ${m[1]}번 손실이라 ` : '연달아 손실이 나서 '}한국 시간 ${until}까지 새 진입을 쉬어요. 열린 포지션 관리는 계속해요.\n바로 다시 하려면 앱 오토 카드의 "손실 브레이크 풀기"를 누르세요.`);
+}
+
 // ── 끝난 거래 기록(개수 제한 없음) ────────────────────────────
 export async function lastTradeAt(uid: string, mode: string) {
   const rows = await rest(`/rest/v1/trades?user_id=eq.${uid}&mode=eq.${mode}&select=at&order=at.desc&limit=1`);

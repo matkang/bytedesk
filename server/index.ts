@@ -1,7 +1,7 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
 // 바이트데스크 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/health
 // 로그인은 Supabase Auth(Google · 예전 이메일 계정). 가입 순서로 앞의 N명(자리)만 서버를 씀 — core.ts seats()
-import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, tickHealth, code, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades } from './core.ts';
+import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, tickHealth, code, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades, brakeAlert } from './core.ts';
 import { processLive, watchLive, liveClient, tgCommands, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, setKv, MAX_LEV } from './live.ts';
 // 1분마다(pg_cron → pg_net) 불림: 모의 포지션 익절·손절·청산 감시 + 오토 모드 판단. 폰·패드가 꺼져 있어도 돈다.
 
@@ -163,6 +163,7 @@ async function processUser(uid: string) {
         .filter((t) => (t.startsWith('🔔') || t.startsWith('➕') ? o.open !== false : o.close !== false));
       for (const t of ev) await tgSend(n, t);
       await runAlert(uid, n, state.S.run, state.S.logs || [], state.S.settings, strategy.short);
+      await brakeAlert(uid, n, state.S.run, state.S.logs || []);
       if (n.down_alert_at) { await tgSend(n, '✅ 바이트데스크 서버가 다시 정상으로 돌아가요'); await putNotify(uid, { down_alert_at: null }); }
       if (o.daily !== false) await dailySummary(uid, n, st2, state.S.run);
     }
