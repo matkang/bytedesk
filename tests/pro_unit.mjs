@@ -1,6 +1,6 @@
 // 프로 기능(3.3.0) 단위 테스트 — 폭풍 비중 줄임·거미줄 계산·설정 옮기기·분석 근거  —  node pro_unit.mjs
 import { firstPctFor, webPlan, webWant, merge, DEFAULTS } from '../js/strategy.js';
-import { evidence, meeting } from '../js/analysis.js';
+import { evidence, meeting, newsTone, newsScore, NEWS_W } from '../js/analysis.js';
 
 let pass = 0, total = 0;
 const check = (name, ok, info = '') => { total++; if (ok) pass++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` — ${info}`}`); };
@@ -68,5 +68,24 @@ check('P29 회의 결과에 근거(ev) 같이 · 분석실 보고에 1시간 박
 
 check('P30 근거에 실제 판정 점수(합계·보고서별·규칙 신호) · 추세(참고)', mt.ev.score && Number.isFinite(mt.ev.score.total) && Number.isFinite(mt.ev.score.tech) && 'rule' in mt.ev.score && mt.ev.h1 === 'up', JSON.stringify(mt.ev.score) + ' h1 ' + mt.ev.h1);
 check('P31 판정은 예전 방식(점수 합계 ±1.5) — 합계와 판정 방향이 맞음', (mt.ev.score.total >= 1.5 ? mt.final !== 'short' : mt.ev.score.total <= -1.5 ? mt.final !== 'long' : mt.final === 'flat'), `${mt.ev.score.total} → ${mt.final}`);
+// ── 뉴스 반영(3.3.1) ──
+check('P32 새 기본값: 뉴스 반영 꺼짐 · 예전 설정도 꺼진 채로', merge(null).pro.news === false && merge({ auto: DEFAULTS.auto, pro: { on: true, v: 3 } }).pro.news === false);
+check('P33 제목 낱말: 나쁜 뉴스 -1 · 좋은 뉴스 +1 · 두 쪽 다 있으면 0 · 엇갈림 0 · 낱말 없으면 0',
+  newsTone('양자 공포에 비트코인 4만달러대로 급락…알트코인도 하락') === -1 && newsTone('이더리움(ETH) 5.13% 올라') === 1
+  && newsTone('[시세] 솔라나(SOL) 급락 뒤 반등…60.16달러 넘을까') === 0 && newsTone('반등 시도에 엇갈린 시선') === 0 && newsTone('USDC, 솔라나서 2억5000만개 추가 발행') === 0);
+const tNow = Date.now();
+const N = (t, h = 1) => ({ title: t, at: tNow - h * 3600e3 });
+const ns = newsScore([N('비트코인 급락'), N('해킹 우려'), N('ETF 유출'), N('대량 청산'), N('5% 올라'), N('급락 뒤 반등'), N('비트코인 폭락', 13)], tNow);
+check('P34 최근 12시간만 셈(13시간 전 뉴스 빼고) · 나쁜 4 좋은 1 → -1', ns.n === 6 && ns.down === 4 && ns.up === 1 && ns.score === -1, JSON.stringify(ns));
+check('P35 차이 1개면 0 · 4개면 ±2 · 뉴스 없으면 0', newsScore([N('급락'), N('반등'), N('하락')], tNow).score === 0 && newsScore([N('상승'), N('급등'), N('돌파'), N('회복')], tNow).score === 2 && newsScore([], tNow).score === 0 && newsScore(null, tNow).score === 0);
+const dm = { b5, b15, b60, ticker: { last: px }, oi: [], ratio: null, fng: null };
+const off = meeting('BTCUSDT', dm, { lev: 20 });
+const off2 = meeting('BTCUSDT', { ...dm, news: undefined, newsOn: false }, { lev: 20 });
+check('P36 뉴스 반영 끔 → 판정·점수·단계가 예전과 똑같음', off.final === mt.final && off.ev.score.total === mt.ev.score.total && off.steps.length === mt.steps.length && off2.ev.score.total === mt.ev.score.total && off.ev.score.news === null && !off.ev.news && !off.steps.some((x) => /뉴스\(최근/.test(x.text)));
+const bad = [N('비트코인 급락'), N('해킹 우려'), N('ETF 유출'), N('대량 청산')];
+const on = meeting('BTCUSDT', { ...dm, news: bad, newsOn: true }, { lev: 20 });
+check('P37 뉴스 반영 켬 → 합계에 뉴스 점수 × 0.4(나쁜 4 → -2 → -0.8) · 이슈 분석 단계 하나 더', Math.abs(on.ev.score.total - (mt.ev.score.total - 2 * NEWS_W)) < 1e-9 && on.ev.score.news === -2 && on.steps.length === mt.steps.length + 1 && on.steps.some((x) => x.id === 'issue' && /나쁜 뉴스 4개 → 뉴스 점수 -2/.test(x.text)), `${on.ev.score.total} vs ${mt.ev.score.total}`);
+const miss = meeting('BTCUSDT', { ...dm, news: null, newsOn: true }, { lev: 20 });
+check('P38 켰는데 뉴스를 못 받으면 → 뉴스 빼고 판정(점수 그대로) · 못 받았다고 말함', miss.ev.score.total === mt.ev.score.total && miss.ev.news && miss.ev.news.miss === true && miss.steps.some((x) => /뉴스를 못 받아서/.test(x.text)));
 console.log(`\n총 ${total}개 중 통과 ${pass}개`);
 if (pass !== total) process.exit(1);

@@ -2,7 +2,7 @@
 import { S, log, posOf, unit, livePnl, saveMeet } from './state.js';
 import * as sfx from './sfx.js';
 import { createOffice, STAFF, TEAMS, portrait } from './office.js';
-import { meeting } from './analysis.js';
+import { meeting, newsTone, NEWS_W, NEWS_HRS } from './analysis.js';
 import { COINS, short, staffLines } from './strategy.js';
 import { fmtPrice } from './chart.js';
 
@@ -128,7 +128,7 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
     }
   }
 
-  // ── 분석 근거: 토론 결론(맨 위) + 회의가 본 숫자(차트) + 최근 뉴스. 판정은 보고서 점수 합계(노란 줄)만 쓰고 나머지는 참고용
+  // ── 분석 근거: 토론 결론(맨 위) + 회의가 본 숫자(차트) + 최근 뉴스(프로 '뉴스 반영'을 켰을 때만 판정에도 씀). 판정은 보고서 점수 합계(노란 줄)만 쓰고 나머지는 참고용
   const evm = document.createElement('div');
   evm.className = 'evmodal'; // 가이드 창(.gmodal)과 이름을 따로 — 먼저 붙어서 가이드 창 찾기를 헷갈리게 하지 않게
   evm.hidden = true;
@@ -145,7 +145,7 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
     if (sc) {
       const n1 = (v) => `${v > 0 ? '+' : ''}${(Math.round(v * 10) / 10).toFixed(1)}`;
       row(`보고서 점수 합계 ${n1(sc.total)}`, sc.total >= 1.5 ? '+1.5 넘음 → 롱 쪽' : sc.total <= -1.5 ? '-1.5 아래 → 숏 쪽' : '±1.5 안 → 관망', true);
-      row(`기술 ${n1(sc.tech)}×1.2 · 시장 체력 ${n1(sc.fund)}×0.8 · 이슈 ${n1(sc.iss)}×0.6 · 심리 ${n1(sc.sent)}×0.6 · 토론 ${n1(sc.debate)}×0.5`, sc.rule ? `진입 규칙 ${sc.rule === 'long' ? '롱' : '숏'} 신호 ${sc.rule === 'long' ? '+' : '-'}1.5 더함` : '진입 규칙 신호 없음', true);
+      row(`기술 ${n1(sc.tech)}×1.2 · 시장 체력 ${n1(sc.fund)}×0.8 · 이슈 ${n1(sc.iss)}×0.6 · 심리 ${n1(sc.sent)}×0.6 · 토론 ${n1(sc.debate)}×0.5${sc.news != null ? ` · 뉴스 ${n1(sc.news)}×${NEWS_W}` : ''}`, sc.rule ? `진입 규칙 ${sc.rule === 'long' ? '롱' : '숏'} 신호 ${sc.rule === 'long' ? '+' : '-'}1.5 더함` : '진입 규칙 신호 없음', true);
       if (sc.worries) row(`위원회 걱정 ${sc.worries}개`, sc.pass ? '확신도가 충분해 통과' : '걱정 2개 이상 + 확신도 75% 미만이면 관망으로', true);
     }
     row(`1시간·15분 추세 ${TR[ev.h1] || '애매'} · ${TR[ev.m15] || '애매'}`, ev.h1 && ev.h1 === ev.m15 ? `같은 방향(${TR[ev.h1]})` : '엇갈림');
@@ -162,15 +162,17 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
   async function openEvidence(m) {
     const bull = (m.steps || []).find((x) => x.id === 'bull');
     const bear = (m.steps || []).find((x) => x.id === 'bear');
+    const nw = m.ev && m.ev.news; // 프로 '뉴스 반영'을 켜고 한 회의만 있음
     evm.innerHTML = `<div class="gcard evcard"><div class="ev-h"><h3>분석 근거 · ${esc(short(m.sym))}</h3><button type="button" class="ev-x" data-evx="1" aria-label="닫기">×</button></div>
       <p class="dim small">${new Date(m.decidedAt || m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 회의 · 판정 ${m.final === 'flat' ? '관망' : esc(m.final.toUpperCase())}${m.conf ? ` · 확신 ${m.conf}%` : ''}</p>
       <h4 class="ev-sec">■ 토론 결론</h4>
       <div class="ev-debate"><div><b class="up">매수 근거</b><p></p></div><div><b class="down">매도 근거</b><p></p></div></div>
       <h4 class="ev-sec">■ 차트 근거 <small>바이비트 공개 시세 · 회의 때 계산</small></h4>
       ${m.ev ? evRows(m.ev) : '<p class="dim">이 회의는 예전 버전이라 근거 숫자가 없어요 — 회의를 한 번 더 하면 나와요.</p>'}
-      <h4 class="ev-sec">■ 뉴스 근거 <small>구글 뉴스 · 참고용(판정엔 안 씀)</small></h4>
+      <h4 class="ev-sec">■ 뉴스 근거 <small>${nw && !nw.miss ? `구글 뉴스 · 판정에 반영(뉴스 점수 ${nw.score > 0 ? '+' : ''}${nw.score}×${NEWS_W})` : nw ? '구글 뉴스 · 이번엔 못 받아 판정에서 뺌' : '구글 뉴스 · 참고용(판정엔 안 씀)'}</small></h4>
+      ${nw && !nw.miss ? `<p class="dim small ev-nsum">회의 때 최근 ${NEWS_HRS}시간 뉴스 ${nw.n}개 중 좋은 뉴스 ${nw.up}개 · 나쁜 뉴스 ${nw.down}개(▲ 좋은 · ▼ 나쁜 — 아래 목록은 지금 다시 받은 거예요)</p>` : ''}
       <div class="ev-news" id="ev-news"><p class="dim">뉴스 불러오는 중…</p></div>
-      <p class="dim small">판정은 분석실 보고서 4개 점수에 토론·진입 규칙 신호를 더한 합계로 정해요(노란 줄). 나머지 숫자와 뉴스는 참고용이에요.</p></div>`;
+      <p class="dim small">판정은 분석실 보고서 4개 점수에 토론·진입 규칙 신호${nw && !nw.miss ? '·뉴스 점수' : ''}를 더한 합계로 정해요(노란 줄). 나머지 숫자${nw && !nw.miss ? '' : '와 뉴스'}는 참고용이에요.${nw ? '' : " 프로 모드에서 '뉴스 반영'을 켜면 뉴스도 판정에 들어가요."}</p></div>`;
     const dp = evm.querySelectorAll('.ev-debate p');
     dp[0].textContent = bull ? bull.text : '-';
     dp[1].textContent = bear ? bear.text : '-';
@@ -188,6 +190,10 @@ export function createOfficeView(root, { getSym, setSym, meetingData, history, o
       d.innerHTML = '<span class="ev-src"></span><div><p class="ev-t"></p><small class="dim"><span></span> · <a target="_blank" rel="noopener noreferrer">원문 ↗</a></small></div>';
       d.querySelector('.ev-src').textContent = n.src || '뉴스';
       d.querySelector('.ev-t').textContent = n.title;
+      if (nw && !nw.miss) { // 판정에 뉴스를 쓴 회의면 제목마다 좋은(▲)·나쁜(▼) 뉴스 표시
+        const tone = newsTone(n.title);
+        if (tone) { const i = document.createElement('b'); i.className = `ev-tone ${tone > 0 ? 'up' : 'down'}`; i.textContent = tone > 0 ? '▲ ' : '▼ '; d.querySelector('.ev-t').prepend(i); }
+      }
       d.querySelector('small span').textContent = n.at ? ago(n.at) : '';
       const a = d.querySelector('a');
       if (/^https:\/\//.test(n.link)) a.href = n.link; else a.remove();

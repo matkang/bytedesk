@@ -511,6 +511,7 @@ details.card[open] > summary { margin-bottom: 8px; }
 .ev-nw { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; border-bottom: 1px solid #3a3020; padding: 9px 0; }
 .ev-src { background: #f5a623; color: #1a160e; font-size: 12.5px; padding: 2px 7px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-t { margin: 0 0 3px; font-size: 14.5px; line-height: 1.45; }
+.ev-tone.up { color: #5fe39a; } .ev-tone.down { color: #ff6b6b; }
 .ev-nw a { color: #7fb2ff; }
 .ev-debate { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ev-debate > div { border: 2px solid #3a3020; background: #221c10; padding: 10px; }
@@ -579,6 +580,7 @@ details.card[open] > summary { margin-bottom: 8px; }
 .pm-big { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; margin: 4px 0 8px; }
 .pm-num { font-size: 60px; line-height: 1.05; color: #f5c842; text-shadow: 0 0 14px rgba(245,200,66,.55); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .green .pm-num { font-size: 40px; color: #5fe37a; text-shadow: 0 0 10px rgba(95,227,122,.45); }
+.pm-txt { font-size: 40px; line-height: 1.05; color: #5fe37a; text-shadow: 0 0 10px rgba(95,227,122,.45); white-space: nowrap; }
 .pm-big span { font-size: 15px; color: #e8e8f5; }
 .pm-bars { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; font-size: 13px; color: #9a9bc0; }
 .pm-bar { display: block; height: 12px; background: #0b0b14; border: 2px solid #050509; }

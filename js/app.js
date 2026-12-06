@@ -19,7 +19,7 @@ import * as act from './actions.js';
 import { COINS, short, analyze, staffLines, WEATHER, merge, tpPrice, fixedSlPrice, RULES } from './strategy.js';
 import { createChart, fmtPrice, LINES } from './chart.js';
 import { createOfficeView } from './officeview.js';
-import { meeting } from './analysis.js';
+import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
 const VERSION = '3.3.1';
@@ -645,16 +645,18 @@ async function fearGreed() {
   }, 30 * 60e3);
 }
 async function meetingData(sym) {
-  const [b15, b60, oi, ratio, fng, bD] = await Promise.all([
+  const newsOn = !!(S.settings.pro && S.settings.pro.news); // 프로 '뉴스 반영'을 켰을 때만 판정에 뉴스(끄면 예전과 똑같음)
+  const [b15, b60, oi, ratio, fng, bD, news] = await Promise.all([
     tfBars(sym, '15'), tfBars(sym, '60'),
     cached(`oi:${sym}`, () => S.market.openInterest(sym)),
     cached(`ls:${sym}`, () => S.market.accountRatio(sym)),
     fearGreed(),
     cached(`d:${sym}`, () => S.market.klines(sym, 'D', 40).then((b) => b.slice(0, -1)), 30 * 60e3), // 20일선(분석 근거용, 30분 보관)
+    newsOn ? newsFor(sym).catch(() => null) : undefined, // 못 받으면 null → 이번 판정엔 뉴스 빼고
   ]);
-  return { b5: S.bars[sym], b15, b60, bD, oi, ratio, fng, ticker: S.tickers[sym] || {} };
+  return { b5: S.bars[sym], b15, b60, bD, oi, ratio, fng, ticker: S.tickers[sym] || {}, news, newsOn };
 }
-// 회의 '분석 근거'의 뉴스(서버가 구글 뉴스에서 받아 10분 보관) — 판정에는 안 씀
+// 회의 '분석 근거'의 뉴스(서버가 구글 뉴스에서 받아 10분 보관) — 프로 '뉴스 반영'을 켰을 때만 판정에도 씀
 async function newsFor(sym) {
   return cached(`news:${sym}`, async () => {
     const r = await fetch(`${cloud.BASE}/functions/v1/bd/news?sym=${encodeURIComponent(sym)}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
@@ -1235,6 +1237,7 @@ const PIX = {
   storm: ['....ggggg....', '..ggggggggg..', '.ggggggggggg.', 'ggggggggggggg', 'ggggggggggggg', '.ggggggggggg.', '......yy.....', '.....yy......', '....yyyyy....', '......yy.....', '.....yy......'],
   speed: ['o.....o......', 'oo....oo.....', '.oo....oo....', '..oo....oo...', '...oo....oo..', '....oo....oo.', '...oo....oo..', '..oo....oo...', '.oo....oo....', 'oo....oo.....', 'o.....o......'],
   web: ['w.....w.....w', '.w....w....w.', '..wwwwwwwww..', '..w.w.w.w.w..', '..w..www..w..', 'wwwwwwowwwwww', '..w..www..w..', '..w.w.w.w.w..', '..wwwwwwwww..', '.w....w....w.', 'w.....w.....w'],
+  news: ['wwwwwwwwwww..', 'w.........ww.', 'w.yyyy.ww.w.w', 'w.yyyy....w.w', 'w.yyyy.ww.w.w', 'w.........w.w', 'w.wwwwwww.w.w', 'w.........w.w', 'w.wwwwwww.w.w', 'w.........ww.', 'wwwwwwwwwww..'],
   multi: ['.............', '..yyy........', '.yyyyy..ccc..', '.yyyyy.ccccc.', '..yyy..ccccc.', '........ccc..', '...ppp.......', '..ppppp......', '..ppppp......', '...ppp.......', '.............'],
 };
 const PIX_PAL = { g: '#8a8fb0', y: '#f5c842', o: '#f5a623', w: '#c9cbe6', c: '#5fd0e3', p: '#c08bff' };
@@ -1312,6 +1315,10 @@ function proIntro() {
         ${bars(1, n, n)}
         <small>5분 지나면 평단에 유리할 때만 다 채움 · 백테스트 평단 0.11% 유리</small></section>
     </div>
+    <section class="pm-box green" data-pf="news"><div class="pm-h">뉴스 반영 ${st('news')}</div>
+      <div class="pm-big"><b class="pm-txt">±${(2 * NEWS_W).toFixed(1)}</b><span>판정 합계에 더하는 뉴스 점수(최대)</span></div>
+      ${bars(0, 2 * NEWS_W, 2 * NEWS_W)}
+      <small>최근 ${NEWS_HRS}시간 구글 뉴스의 좋은·나쁜 뉴스 수 · 판정 기준은 ±1.5 · 과거 뉴스 자료가 없어 백테스트로 확인 못 해서 기본은 꺼짐</small></section>
     <section class="pm-wx"><b>날씨 따라 알아서</b>
       <div class="pm-tiles">${tile('clear', '평소대로', 100)}${tile('cloudy', '평소대로', 100)}${p.stormOn ? tile('storm', `1차 ${cut}% 줄임↓`, 100 - cut, true) : tile('storm', '평소대로<br>(줄임 꺼짐)', 100, true)}</div></section>
     <button type="button" class="pm-tog" data-pm="toggles">기능마다 켜고 끄기</button>
@@ -1968,7 +1975,7 @@ const RENDER = {
     const a = S.settings.auto;
     const ws = S.run && S.run.webStat;
     const feats = [
-      { k: 'stormOn', chip: '폭풍 줄임' }, { k: 'addSpeed', chip: '속도 조절' }, { k: 'web', chip: '거미줄' }, { k: 'multi', chip: '멀티' },
+      { k: 'stormOn', chip: '폭풍 줄임' }, { k: 'addSpeed', chip: '속도 조절' }, { k: 'web', chip: '거미줄' }, { k: 'multi', chip: '멀티' }, { k: 'news', chip: '뉴스' },
     ];
     const onN = feats.filter((f) => p[f.k]).length;
     const tg = (k) => `<button type="button" class="pro-tg${p[k] ? ' on' : ''}" data-pro="${k}" aria-pressed="${p[k] ? 'true' : 'false'}">${p[k] ? '켬' : '끔'}</button>`;
@@ -1989,7 +1996,7 @@ const RENDER = {
           <p class="dim small">거미줄 진입 ${ws.n}번 · 10칸 다 채움 ${ws.full}번 — 첫 가격에 한 번에 들어갔을 때보다 싸게(롱)·비싸게(숏) 산 만큼이에요. 끝난 손익이 아니라 들어간 가격 차이예요.</p>`
           : `<div class="big dim" id="web-gain">아직 기록이 없어요</div><p class="dim small">거미줄 진입을 켜고 오토가 들어가면 여기에 쌓여요(${S.run && S.run.env === 'live' ? '실전' : '모의'} 오토 기준).</p>`}
       </section>
-      <section class="pro-sum"><div class="pro-ring${onN ? '' : ' off'}"><b id="pro-n">${onN}/4</b><small>켜짐</small></div>
+      <section class="pro-sum"><div class="pro-ring${onN ? '' : ' off'}"><b id="pro-n">${onN}/${feats.length}</b><small>켜짐</small></div>
         <div><b>프로 기능</b><p class="dim small">오토 모드(모의·실전, 기기·서버 모두)에 바로 적용돼요.</p>
         <div class="pro-chips">${feats.map((f) => `<span class="${p[f.k] ? 'on' : ''}">${f.chip}</span>`).join('')}</div></div></section>
       ${card('stormOn', 'storm', '폭풍 비중 줄임',
@@ -2005,6 +2012,9 @@ const RENDER = {
       ${card('multi', 'multi', '멀티 포지션',
         `여러 코인에 동시에 들어가요. 끄면 한 번에 한 코인만 — 열린 오토 포지션이 있으면 다른 코인 신호는 건너뛰어요.`,
         `<span class="num">${openN}개</span><small>지금 열린 오토 포지션</small>`)}
+      ${card('news', 'news', '뉴스 반영',
+        `회의할 때 최근 ${NEWS_HRS}시간 구글 뉴스 제목을 보고 <b>좋은 뉴스·나쁜 뉴스</b> 수를 세요. 좋은 뉴스가 2개 이상 많으면 +1, 4개 이상이면 +2(나쁜 뉴스는 −) → 판정 합계에 <b>×${NEWS_W}</b>만 더해요. 두 쪽 낱말이 같이 있는 제목('급락 뒤 반등')은 세지 않아요.`,
+        `<span class="num">최대 ±${(2 * NEWS_W).toFixed(1)}</span><small>판정 기준은 ±1.5예요. 과거 뉴스 자료가 없어 <b>백테스트로 확인 못 한</b> 기능이라 기본은 꺼져 있어요. 제목 낱말로 가르기 때문에 틀릴 때도 있어요.</small>`)}
       <section class="card radar" id="radar"><div class="card-h"><b>📡 변동성 레이더</b><span class="tag">5분봉</span></div>
         ${gaugeSvg(btc.pctile, true)}${cap('BTCUSDT', true)}
         <div class="tier-btns">${['clear', 'cloudy', 'storm'].map((t) => `<span class="${t}${btc.tier === t ? ' on' : ''}">${WEATHER[t].icon} ${WEATHER[t].name}</span>`).join('')}</div>
@@ -2033,9 +2043,11 @@ const RENDER = {
       if (!t) return;
       const k = t.dataset.pro;
       const next = !S.settings.pro[k];
-      const name = { stormOn: '폭풍 비중 줄임', addSpeed: '추가 진입 속도 조절', web: '거미줄 진입', multi: '멀티 포지션' }[k];
+      const name = { stormOn: '폭풍 비중 줄임', addSpeed: '추가 진입 속도 조절', web: '거미줄 진입', multi: '멀티 포지션', news: '뉴스 반영' }[k];
       if (next && k === 'addSpeed'
         && !(await confirmSheet(`${name} 켜기`, ['백테스트(176일·5코인)에서는 손익비가 0.97 → 0.95로 <b>조금 나빠졌어요</b>.', '그래도 켤까요? 언제든 다시 끌 수 있어요.'], '켜기'))) return;
+      if (next && k === 'news'
+        && !(await confirmSheet(`${name} 켜기`, [`회의 판정 합계에 뉴스 점수를 <b>최대 ±${(2 * NEWS_W).toFixed(1)}</b>까지 더해요(판정 기준 ±1.5). 오토 진입이 바뀔 수 있어요.`, '과거 뉴스 자료가 없어 <b>백테스트로 확인 못 한</b> 기능이에요. 제목 낱말로 좋은·나쁜 뉴스를 가르기 때문에 틀릴 때도 있어요.', '그래도 켤까요? 언제든 다시 끌 수 있어요.'], '켜기'))) return;
       S.settings.pro = { ...S.settings.pro, [k]: next };
       await saveSettings();
       toast(`${name} ${next ? '켰어요' : '껐어요'}`);

@@ -167,6 +167,30 @@ function trendOf(bars) {
   if (e20[j] < e50[j] && e20[j] < e20[j - 3]) return 'down';
   return null;
 }
+// ── 뉴스 반영(프로 '뉴스 반영'을 켰을 때만 판정에 들어감 — 끄면 예전과 똑같은 판정)
+// 최근 12시간 구글 뉴스 제목을 낱말로 좋은/나쁜 뉴스로 가름. 두 쪽 낱말이 같이 있으면(예: '급락 뒤 반등') 0
+// 좋은 뉴스 − 나쁜 뉴스 = 2개↑면 ±1, 4개↑면 ±2 → 판정 합계에 ×NEWS_W(최대 ±0.8, 판정 기준은 ±1.5)
+export const NEWS_W = 0.4;
+export const NEWS_HRS = 12;
+const NEWS_UP = ['상승', '올라', '올랐', '오름', '급등', '폭등', '반등', '회복', '돌파', '신고가', '최고가', '최고치', '강세', '강보합', '랠리', '유입', '매수세', '호재', '승인', '상향', '숨 돌', '↑', '▲'];
+const NEWS_DOWN = ['하락', '내려', '내린', '떨어', '급락', '폭락', '약세', '약보합', '빠질', '빠졌', '빠져', '뚫렸', '뚫려', '이탈', '붕괴', '유출', '매도', '청산', '손실', '공포', '우려', '위협', '마진콜', '해킹', '규제', '소송', '악재', '밀렸', '밀려', '하향', '부담', '거부', '거절', '철회', '↓', '▼'];
+export function newsTone(title) {
+  const t = String(title || '');
+  if (/엇갈/.test(t)) return 0;
+  const up = NEWS_UP.some((w) => t.includes(w));
+  const down = NEWS_DOWN.some((w) => t.includes(w));
+  return up && !down ? 1 : down && !up ? -1 : 0;
+}
+export function newsScore(items, now = Date.now()) {
+  const recent = (items || []).filter((n) => n && n.title && n.at && n.at <= now + 3600e3 && now - n.at <= NEWS_HRS * 3600e3);
+  let up = 0;
+  let down = 0;
+  for (const n of recent) { const t = newsTone(n.title); if (t > 0) up++; else if (t < 0) down++; }
+  const net = up - down;
+  const score = net >= 4 ? 2 : net >= 2 ? 1 : net <= -4 ? -2 : net <= -2 ? -1 : 0;
+  return { score, up, down, n: recent.length };
+}
+
 export function evidence(d) {
   const { b5, b15, b60 } = d;
   const tk = d.ticker || {};
@@ -215,7 +239,7 @@ export function evidence(d) {
   return out;
 }
 
-// d: { b5, b15, b60, bD?, oi, ratio, fng, ticker }
+// d: { b5, b15, b60, bD?, oi, ratio, fng, ticker, news?, newsOn? } — news는 프로 '뉴스 반영'을 켰을 때만(배열, 못 받으면 null)
 export function meeting(sym, d, cfg) {
   const { b5, b15, b60 } = d;
   if (!b5 || b5.length < 60 || !b15 || b15.length < 60 || !b60 || b60.length < 60) return null;
@@ -225,6 +249,7 @@ export function meeting(sym, d, cfg) {
   const fund = fundamentals(b60, d.oi, tk);
   const iss = issues(b5, b60, tk);
   const sent = sentiment(d.ratio, d.fng);
+  const nw = Array.isArray(d.news) ? newsScore(d.news) : null;
   const wx = weather(b5);
   const rule = analyze(b5, cfg);
   let ev = null;
@@ -234,6 +259,8 @@ export function meeting(sym, d, cfg) {
   steps.push({ id: 'tech', section: '분석실 보고', tag: tagOf(tech.score), text: tech.text + evTxt });
   steps.push({ id: 'fund', tag: tagOf(fund.score), text: fund.text });
   steps.push({ id: 'issue', tag: tagOf(iss.score), text: iss.text });
+  if (nw) steps.push({ id: 'issue', tag: tagOf(nw.score), text: nw.n ? `뉴스(최근 ${NEWS_HRS}시간 ${nw.n}개): 좋은 뉴스 ${nw.up}개 · 나쁜 뉴스 ${nw.down}개 → 뉴스 점수 ${nw.score > 0 ? '+' : ''}${nw.score}` : `최근 ${NEWS_HRS}시간 뉴스가 없어요 — 뉴스 점수 0` });
+  else if (d.newsOn) steps.push({ id: 'issue', tag: 'NEUTRAL', text: '뉴스를 못 받아서 이번 판정엔 뉴스를 빼요.' });
   steps.push({ id: 'mood', tag: tagOf(sent.score), text: sent.text });
 
   const all = [...tech.pts, ...fund.pts, ...iss.pts, ...sent.pts];
@@ -247,6 +274,7 @@ export function meeting(sym, d, cfg) {
 
   let total = tech.score * 1.2 + fund.score * 0.8 + iss.score * 0.6 + sent.score * 0.6 + clamp(debate, -3, 3) * 0.5;
   if (rule && rule.signal) total += rule.signal.side === 'long' ? 1.5 : -1.5;
+  if (nw) total += nw.score * NEWS_W; // 프로 '뉴스 반영' 켰을 때만
   const bias = total >= 1.5 ? 'long' : total <= -1.5 ? 'short' : 'flat';
   const plan = scalpPlan(b15, bias, tk.last);
   steps.push({ id: 'scalp', section: '스캘핑 데스크', tag: plan.side === 'flat' ? 'HOLD' : plan.side.toUpperCase(), text: plan.text });
@@ -282,7 +310,8 @@ export function meeting(sym, d, cfg) {
     text: final === 'flat' ? (side1 === 'flat' ? '관망이다냥. 다음 봉을 기다려.' : '위원회를 못 넘었다냥. 관망.') : `수석 판정 ${KO[final]}을 승인한다냥. 위원회 검토를 거친 판정이야.` });
 
   const pf = final === 'flat' ? null : { entry: plan.price, sl: plan.sl, tp: plan.tp };
-  if (ev) ev.score = { total, tech: tech.score, fund: fund.score, iss: iss.score, sent: sent.score, debate: clamp(debate, -3, 3), rule: rule && rule.signal ? rule.signal.side : null, worries: worries.length, pass };
+  if (ev) ev.score = { total, tech: tech.score, fund: fund.score, iss: iss.score, sent: sent.score, debate: clamp(debate, -3, 3), rule: rule && rule.signal ? rule.signal.side : null, worries: worries.length, pass, news: nw ? nw.score : null };
+  if (ev && (nw || d.newsOn)) ev.news = nw || { miss: true };
   return {
     sym, at: last(b5).t, ev, price: tk.last || last(b5).c, decidedAt: Date.now(), steps, final, conf: final === 'flat' ? 0 : conf, plan: pf, weather: wx.tier,
     summary: final === 'flat' ? '관망 — 지금은 기다립니다.' : `${final.toUpperCase()} — 지금은 ${final === 'long' ? '오르는' : '내리는'} 쪽으로 봅니다.`,

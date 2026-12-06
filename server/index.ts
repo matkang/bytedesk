@@ -15,6 +15,9 @@ async function fearGreed() {
   fngCache = { at: Date.now(), v: { value: +j.data[0].value, label: j.data[0].value_classification } };
   return fngCache.v;
 }
+// 프로 '뉴스 반영'을 켠 사람만 회의에 뉴스를 넘김(끄면 undefined → 예전과 똑같은 판정). 못 받으면 null → 이번 판정엔 뉴스 빼고
+const newsOn = (S: any) => !!(S.settings && S.settings.pro && S.settings.pro.news);
+const newsArg = (S: any, sym: string) => (newsOn(S) ? news(sym).then((r: any) => r.items || []).catch(() => null) : Promise.resolve(undefined));
 
 const fmtN = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
 const sgn = (v: number, d = 2) => `${v >= 0 ? '+' : ''}${fmtN(v, d)}`;
@@ -128,11 +131,11 @@ async function processUser(uid: string) {
     }));
     const barsFor = async (sym: string, tf: string) => closedOnly(await market.klines(sym, tf, tf === '60' ? 1000 : 400), TF[tf]);
     const meetingFor = async (sym: string) => {
-      const [b15, b60, oi, ratio, fng] = await Promise.all([
+      const [b15, b60, oi, ratio, fng, nws] = await Promise.all([
         barsFor(sym, '15'), barsFor(sym, '60'),
-        market.openInterest(sym).catch(() => null), market.accountRatio(sym).catch(() => null), fearGreed().catch(() => null),
+        market.openInterest(sym).catch(() => null), market.accountRatio(sym).catch(() => null), fearGreed().catch(() => null), newsArg(S, sym),
       ]);
-      const m = analysis.meeting(sym, { b5: S.bars[sym], b15, b60, oi, ratio, fng, ticker: S.tickers[sym] || {} }, cfg);
+      const m = analysis.meeting(sym, { b5: S.bars[sym], b15, b60, oi, ratio, fng, ticker: S.tickers[sym] || {}, news: nws, newsOn: newsOn(S) }, cfg);
       if (m) await state.saveMeet(m);
       return m;
     };
@@ -184,11 +187,11 @@ function makeCtx(S: any, M: any) {
   const prep = async (sym: string) => { const b5 = closedOnly(await market.klines(sym, '5', 400), 300e3); S.bars[sym] = b5; S.analysis[sym] = strategy.analyze(b5, cfg); };
   const barsFor = async (sym: string, tf: string) => closedOnly(await market.klines(sym, tf, tf === '60' ? 1000 : 400), TF[tf]);
   const meetingFor = async (sym: string) => {
-    const [b15, b60, oi, ratio, fng] = await Promise.all([
+    const [b15, b60, oi, ratio, fng, nws] = await Promise.all([
       barsFor(sym, '15'), barsFor(sym, '60'),
-      market.openInterest(sym).catch(() => null), market.accountRatio(sym).catch(() => null), fearGreed().catch(() => null),
+      market.openInterest(sym).catch(() => null), market.accountRatio(sym).catch(() => null), fearGreed().catch(() => null), newsArg(S, sym),
     ]);
-    const m = analysis.meeting(sym, { b5: S.bars[sym], b15, b60, oi, ratio, fng, ticker: S.tickers[sym] || {} }, cfg);
+    const m = analysis.meeting(sym, { b5: S.bars[sym], b15, b60, oi, ratio, fng, ticker: S.tickers[sym] || {}, news: nws, newsOn: newsOn(S) }, cfg);
     if (m) await state.saveMeet(m);
     return m;
   };

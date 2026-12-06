@@ -35,7 +35,7 @@ def bearish(m):
         return orig(route)
     m.handle = h
 
-def setup(b, settings=None, bear=False):
+def setup(b, settings=None, bear=False, news_items=None):
     m = Mock()
     if bear: bearish(m)
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
@@ -44,7 +44,7 @@ def setup(b, settings=None, bear=False):
     m.news_hits = 0
     def news(route):
         m.news_hits += 1
-        it = [{**x, 'at': int(__import__('time').time() * 1000) - 3600e3} for x in NEWS['items']]
+        it = [{**x, 'at': int(__import__('time').time() * 1000) - 3600e3} for x in (news_items or NEWS['items'])]
         route.fulfill(status=200, headers=H, body=json.dumps({'ok': True, 'items': it}))
     ctx.route('**/functions/v1/bd/news**', news)
     pg = ctx.new_page()
@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     pg.click('#settings-body [data-go="pro"]'); pg.wait_for_timeout(800)
     body = txt(pg, '#pro-body')
     check('R2 거미줄로 본 이득 — 처음엔 기록 없음', '거미줄로 본 이득' in body and '아직 기록이 없어요' in body, body[:120])
-    check('R3 기본: 멀티만 켜짐(1/4) · 기능 카드 4개', txt(pg, '#pro-n') == '1/4' and len(pg.query_selector_all('.pro-f')) == 4 and pg.query_selector('[data-pro="multi"].on') is not None, txt(pg, '#pro-n'))
+    check('R3 기본: 멀티만 켜짐(1/5) · 기능 카드 5개(뉴스 반영은 꺼짐)', txt(pg, '#pro-n') == '1/5' and len(pg.query_selector_all('.pro-f')) == 5 and pg.query_selector('[data-pro="news"].on') is None and pg.query_selector('[data-pro="multi"].on') is not None, txt(pg, '#pro-n'))
     check('R4 백테스트 숫자를 그대로 보여줌(거미줄 0.86→0.86 · 속도 0.97→0.95 · 폭풍은 규칙 진입만)', '0.86 → 0.86' in body and '0.97 → 0.95' in body and '규칙+회의 모드의 회의 판정 진입은 그대로' in body)
     check('R5 거미줄 설명: 10칸 · 5분 지나면 평단에 유리할 때만', '10칸' in body and '5분이 지나면 지금 값이 평단보다 유리할 때만' in body)
     check('R6 변동성 레이더: 게이지 5개(BTC 크게) · 바늘 설명', len(pg.query_selector_all('#radar svg.gauge')) == 5 and pg.query_selector('#radar svg.gauge.big') is not None and '바늘은 지금 시세 흔들림이에요' in body)
@@ -90,7 +90,7 @@ with sync_playwright() as pw:
     check('R9 날씨 보는 법(맑음·흐림·폭풍)', '맑음' in txt(pg, '.wx-legend') and '폭풍' in txt(pg, '.wx-legend') and '1차 비중 그대로' in txt(pg, '.wx-legend'))
     pg.click('[data-pro="stormOn"]'); pg.wait_for_timeout(600)
     s = idb(pg, 'settings')
-    check('R10 폭풍 비중 줄임 켜기 → 저장 · 2/4 · 날씨 설명 바뀜', s['pro']['stormOn'] is True and txt(pg, '#pro-n') == '2/4' and '프로 1차 비중 30% 줄임' in txt(pg, '.wx-legend'), json.dumps(s['pro'])[:160])
+    check('R10 폭풍 비중 줄임 켜기 → 저장 · 2/5 · 날씨 설명 바뀜', s['pro']['stormOn'] is True and txt(pg, '#pro-n') == '2/5' and '프로 1차 비중 30% 줄임' in txt(pg, '.wx-legend'), json.dumps(s['pro'])[:160])
     pg.click('[data-cut="50"]'); pg.wait_for_timeout(600)
     check('R11 줄이는 비율 50%로', idb(pg, 'settings')['pro']['stormFirstCut'] == 50 and '50% 줄임' in txt(pg, '.wx-legend'))
     pg.click('[data-pro="addSpeed"]'); pg.wait_for_timeout(300)
@@ -107,17 +107,17 @@ with sync_playwright() as pw:
     p = idb(pg, 'settings')['pro']
     check('R15 오토 설정 저장해도 거미줄·폭풍·멀티 켬/끔 유지', p['web'] is True and p['stormOn'] is True and p['multi'] is False and p['stormFirstCut'] == 50, json.dumps(p)[:200])
     pg.reload(); pg.wait_for_timeout(1500); pg.goto(URL + '#pro'); pg.wait_for_timeout(800)
-    check('R16 다시 열어도 그대로(폭풍·거미줄 켬, 멀티 끔 → 2/4)', txt(pg, '#pro-n') == '2/4' and pg.query_selector('[data-pro="web"].on') and pg.query_selector('[data-pro="stormOn"].on') and not pg.query_selector('[data-pro="multi"].on'), txt(pg, '#pro-n'))
+    check('R16 다시 열어도 그대로(폭풍·거미줄 켬, 멀티 끔 → 2/5)', txt(pg, '#pro-n') == '2/5' and pg.query_selector('[data-pro="web"].on') and pg.query_selector('[data-pro="stormOn"].on') and not pg.query_selector('[data-pro="multi"].on'), txt(pg, '#pro-n'))
     # 프로 모드 한눈에(일반 오토와 비교 창)
     pg.click('[data-act="prowhat"]'); pg.wait_for_timeout(200)
     ff(pg, 2)
     pm = txt(pg, '#pro-intro')
     nums = pg.eval_on_selector_all('#pro-intro .pm-num', 'els => els.map(e => e.textContent)')
     check('R18 "프로 모드란?" → 한눈에 비교 창(제목·일반 오토와 비교)', pg.query_selector('#pro-intro:not([hidden])') is not None and '프로 모드 한눈에' in pm and '일반 오토 모드와 비교' in pm, pm[:80])
-    check('R19 숫자는 지금 설정 그대로(속도 2배 · 폭풍 50%↓ · 거미줄 10칸) · 일반/프로 막대', nums == ['2배', '50%↓', '10칸'] and len(pg.query_selector_all('#pro-intro .pm-bar')) == 9, str(nums))
+    check('R19 숫자는 지금 설정 그대로(속도 2배 · 폭풍 50%↓ · 거미줄 10칸) · 일반/프로 막대', nums == ['2배', '50%↓', '10칸'] and len(pg.query_selector_all('#pro-intro .pm-bar')) == 11, str(nums))
     check('R20 백테스트 숫자 정직하게(0.97 → 0.95 조금 손해 · ±0.03 · 평단 0.11%)', '0.97 → 0.95' in pm and '±0.03' in pm and '0.11%' in pm)
     st = pg.eval_on_selector_all('#pro-intro .pm-st', 'els => els.map(e => e.textContent)')
-    check('R21 기능마다 켬/끔 표시(속도 끔 · 폭풍 켬 · 거미줄 켬) · 날씨: 폭풍만 1차 50% 줄임', st == ['끔', '켬', '켬'] and '1차 50% 줄임' in txt(pg, '#pro-intro .pm-tiles .storm') and txt(pg, '#pro-intro .pm-tiles').count('평소대로') == 2, str(st))
+    check('R21 기능마다 켬/끔 표시(속도 끔 · 폭풍 켬 · 거미줄 켬 · 뉴스 끔) · 뉴스 반영 최대 ±0.8 · 날씨: 폭풍만 1차 50% 줄임', st == ['끔', '켬', '켬', '끔'] and '±0.8' in txt(pg, '#pro-intro [data-pf="news"]') and '백테스트로 확인 못 해서' in pm and '1차 50% 줄임' in txt(pg, '#pro-intro .pm-tiles .storm') and txt(pg, '#pro-intro .pm-tiles').count('평소대로') == 2, str(st))
     pg.click('#pro-intro [data-pm="replay"]'); pg.wait_for_timeout(50)
     w0 = pg.evaluate("() => parseFloat(getComputedStyle(document.querySelector('#pro-intro .pm-box.gold .pm-bar.pro u')).width)")
     ff(pg, 2); pg.wait_for_timeout(1000)
@@ -129,6 +129,13 @@ with sync_playwright() as pw:
     pg.click('[data-act="prowhat"]'); pg.wait_for_timeout(300)
     pg.click('#pro-intro [data-pm="close"]'); pg.wait_for_timeout(300)
     check('R24 닫기', pg.query_selector('#pro-intro:not([hidden])') is None)
+    # 뉴스 반영 켜기: 확인창(백테스트로 확인 못 함) → 취소면 그대로, 켜기면 저장
+    pg.click('[data-pro="news"]'); pg.wait_for_timeout(300)
+    sh = txt(pg, '#sheet')
+    pg.click('#sheet [data-r="0"]'); pg.wait_for_timeout(400)
+    check('N1 뉴스 반영 켤 때 확인창(최대 ±0.8 · 백테스트로 확인 못 한) · 취소하면 그대로', '±0.8' in sh and '백테스트로 확인 못 한' in sh and not idb(pg, 'settings')['pro'].get('news'), sh[:160])
+    pg.click('[data-pro="news"]'); pg.wait_for_timeout(300); confirm(pg)
+    check('N2 켜기 → 저장 · 3/5 · 뉴스 칩 켜짐', idb(pg, 'settings')['pro']['news'] is True and txt(pg, '#pro-n') == '3/5' and pg.query_selector('[data-pro="news"].on') is not None and '뉴스' in pg.eval_on_selector_all('.pro-chips span.on', 'els => els.map(e => e.textContent)'), txt(pg, '#pro-n'))
     check('R17 오류 없음', not errs, str(errs[:2]))
     ctx.close()
 
@@ -214,10 +221,36 @@ with sync_playwright() as pw:
         deb = txt(pg, '.evmodal .ev-debate')
         check('E11 토론 결론(매수·매도 근거, 이모티콘·BULL·BEAR 글자 없음)', '매수 근거' in deb and '매도 근거' in deb and 'BULL' not in deb and 'BEAR' not in deb and '🐂' not in deb and '🐻' not in deb, deb[:120])
         secs = pg.eval_on_selector_all('.evmodal .ev-sec', 'els => els.map(e => e.textContent)')
+        check('E14 뉴스 반영 끔(기본): 판정엔 안 씀 · 켜는 곳 안내 · ▲▼ 표시 없음 · 회의에 뉴스 단계 없음', '참고용(판정엔 안 씀)' in ev and "'뉴스 반영'을 켜면" in ev and pg.query_selector('.evmodal .ev-tone') is None and not any('뉴스(최근' in x['text'] for x in (idb(pg, 'meets') or {}).get('BTCUSDT', {}).get('steps', [])) and (idb(pg, 'meets') or {}).get('BTCUSDT', {}).get('ev', {}).get('score', {}).get('news') is None)
         check('E11b 토론 결론이 맨 위(차트·뉴스 근거보다 먼저)', len(secs) == 3 and '토론 결론' in secs[0] and '차트 근거' in secs[1] and '뉴스 근거' in secs[2], str(secs))
         pg.click('.evmodal [data-evx]'); pg.wait_for_timeout(400)
         check('E12 × 누르면 닫힘', pg.query_selector('.evmodal:not([hidden])') is None)
     check('E13 오류 없음', not errs, str(errs[:2]))
+    ctx.close()
+
+    # ── 4b. 뉴스 반영 켬: 회의가 뉴스를 판정에 넣음(나쁜 4 · 좋은 1 · 섞임 1 → 뉴스 점수 -1 × 0.4) ──
+    BADNEWS = [
+        {'title': '비트코인 급락…알트코인도 하락', 'src': 'A', 'link': 'https://example.com/1'},
+        {'title': '거래소 해킹 우려 확산', 'src': 'B', 'link': 'https://example.com/2'},
+        {'title': '비트코인 ETF 대규모 유출', 'src': 'C', 'link': 'https://example.com/3'},
+        {'title': '레버리지 포지션 대량 청산', 'src': 'D', 'link': 'https://example.com/4'},
+        {'title': '이더리움 5% 올라', 'src': 'E', 'link': 'https://example.com/5'},
+        {'title': '솔라나 급락 뒤 반등', 'src': 'F', 'link': 'https://example.com/6'},
+    ]
+    m, ctx, pg, errs = setup(b, {'pro': {'news': True}}, bear=True, news_items=BADNEWS)
+    pg.click('[data-mode=office]'); pg.wait_for_timeout(500)
+    h0 = m.news_hits
+    pg.click('#meet-btn'); pg.wait_for_timeout(27000)
+    mt = (idb(pg, 'meets') or {}).get('BTCUSDT', {})
+    nst = [x['text'] for x in mt.get('steps', []) if '뉴스(최근' in x['text']]
+    check('N3 뉴스 반영 켬 → 회의가 뉴스를 받아 이슈 분석 단계에서 보고(좋은 1 · 나쁜 4 → -1)', m.news_hits > h0 and nst and '좋은 뉴스 1개 · 나쁜 뉴스 4개 → 뉴스 점수 -1' in nst[0], str(nst)[:160])
+    sc = mt.get('ev', {}).get('score', {})
+    check('N4 판정 점수에 뉴스 -1 들어감(합계 = 보고서·토론·규칙 + 뉴스×0.4)', sc.get('news') == -1 and mt.get('ev', {}).get('news', {}).get('down') == 4, json.dumps(sc)[:200])
+    pg.click('#ev-btn'); pg.wait_for_timeout(1500)
+    ev = txt(pg, '.evmodal')
+    tones = pg.eval_on_selector_all('.evmodal .ev-tone', 'els => els.map(e => e.textContent.trim())')
+    check('N5 분석 근거 창: 판정에 반영(뉴스 -1×0.4) · 점수 줄에 뉴스 · 제목마다 ▲▼(섞인 제목은 표시 없음)', '판정에 반영(뉴스 점수 -1×0.4)' in ev and '뉴스 -1.0×0.4' in ev and tones.count('▼') == 4 and tones.count('▲') == 1, str(tones) + ev[ev.find('뉴스 근거'):][:120])
+    check('N6 오류 없음', not errs, str(errs[:2]))
     ctx.close()
     b.close()
 
