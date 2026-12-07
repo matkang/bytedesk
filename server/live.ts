@@ -56,6 +56,21 @@ export async function stopRun(uid: string, why: string, onlyLiveServer = false) 
   return false;
 }
 
+// 일시정지 켜기/끄기(텔레그램 /pause · /resume): run의 hold 칸만 바꿈(열린 포지션·횟수 등은 그대로) + 기록 한 줄
+// 결과: 'none'(돌고 있는 오토 없음) · 'same'(이미 그 상태) · 'done'
+export async function setHold(uid: string, on: boolean) {
+  for (let i = 0; i < 4; i += 1) {
+    const kv = await loadKv(uid);
+    const run = kv.run ? kv.run.value as any : null;
+    if (!run || !run.on) return { res: 'none', run };
+    if (!!run.hold === on) return { res: 'same', run };
+    const text = on ? '오토 일시정지(텔레그램) — 새 진입만 멈춰요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요' : '오토 일시정지 풀림(텔레그램) — 지금부터 새 진입을 다시 해요';
+    const logs = [{ t: Date.now(), kind: 'info', sym: null, text }, ...((kv.logs && kv.logs.value) || [])].slice(0, 300);
+    if (await saveKv(uid, kv, { run: { ...run, hold: on }, logs })) return { res: 'done', run };
+  }
+  return { res: 'busy', run: null };
+}
+
 // 서버가 내는 실전 주문 안전장치
 export function guardClient(client: any, S: any, maxLev = MAX_LEV) {
   const levs: Record<string, number> = {};
@@ -322,7 +337,7 @@ export async function dailySummary(uid: string, n: any, st: any, run: any, M: an
   return true;
 }
 
-// 텔레그램 명령: /stop(오토 멈춤 + 서버 실전 키 쓰기 중지) · /status · /help
+// 텔레그램 명령: /pause·/resume(일시정지 켬/끔) · /stop(오토 멈춤 + 서버 실전 키 쓰기 중지) · /status · /help
 export async function tgCommands(uid: string, M: any, extra: { admin?: () => Promise<string> } = {}) {
   const n = await getNotify(uid);
   if (!n || !n.tg_token || !n.tg_chat) return;
@@ -344,6 +359,15 @@ export async function tgCommands(uid: string, M: any, extra: { admin?: () => Pro
       const row = await getLiveKey(uid);
       if (row && row.enabled) { await setLiveEnabled(uid, false); await markLive(uid, { on: false, hint: row.hint, paused: true }); }
       await tgSend(n, `⏹ ${stopped ? '오토를 멈췄어요' : '돌고 있는 오토는 없어요'}${row ? ' · 서버가 실전 키를 더는 쓰지 않아요(앱의 실전 바이비트 연결 화면에서 다시 켤 수 있어요)' : ''}. 열린 포지션은 바이비트에 걸린 익절·손절대로 유지돼요.`);
+    } else if (['/pause', '/hold', '/일시정지'].includes(cmd) || ['/resume', '/go', '/재개', '/풀기'].includes(cmd)) {
+      const on = ['/pause', '/hold', '/일시정지'].includes(cmd);
+      const { res, run } = await setHold(uid, on);
+      const tag = run && run.env === 'live' ? '[실전] ' : '[모의] ';
+      await tgSend(n, res === 'none' ? '돌고 있는 오토가 없어요 — 앱에서 오토를 켠 뒤에 쓸 수 있어요.'
+        : res === 'busy' ? '지금 저장이 겹쳤어요 — 잠시 뒤 다시 보내주세요.'
+        : res === 'same' ? (on ? `⏸ ${tag}이미 일시정지 중이에요 — 풀려면 /resume` : `▶ ${tag}일시정지 중이 아니에요 — 오토가 새 진입을 하고 있어요`)
+        : on ? `⏸ ${tag}오토 일시정지 — 새 포지션만 안 들어가요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요. 풀려면 /resume`
+        : `▶ ${tag}오토 일시정지 풀림 — 다음 신호부터 새 진입을 다시 해요`);
     } else if (cmd === '/status') {
       const kv = await loadKv(uid);
       const run = kv.run ? kv.run.value as any : null;
@@ -356,7 +380,7 @@ export async function tgCommands(uid: string, M: any, extra: { admin?: () => Pro
       try { t = await extra.admin(); } catch (e) { t = `관리자 보고를 못 만들었어요: ${String((e as Error).message || e)}`; }
       await tgSend(n, t);
     } else if (cmd === '/help' || cmd === '/start') {
-      await tgSend(n, `명령: /stop — 오토를 멈추고 서버의 실전 키 사용 중지 · /status — 지금 상태${extra.admin ? ' · /admin — 관리자 보고(가입자·자리·서버 처리 시간)' : ''}`);
+      await tgSend(n, `명령: /pause — 오토 일시정지(새 진입만 멈춤) · /resume — 일시정지 풀기 · /stop — 오토를 멈추고 서버의 실전 키 사용 중지 · /status — 지금 상태${extra.admin ? ' · /admin — 관리자 보고(가입자·자리·서버 처리 시간)' : ''}`);
     }
   }
 }

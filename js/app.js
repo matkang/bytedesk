@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.6.0';
+const VERSION = '3.6.1';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1124,7 +1124,7 @@ function renderAuto() {
       <p class="dim">${runForTxt(S.run)} 실행 중 · 오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + ownN}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${ownN}${trades.length > ownN ? ` · 이어받음 ${trades.length - ownN}` : ''}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
       ${S.run.pauseUntil && S.run.pauseUntil > Date.now() ? `<p class="warn" id="brake-on">⏸ 손실 브레이크 — 한국 시간 ${new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16)}까지 새 진입을 쉬어요(열린 포지션 관리는 계속)</p>
       <button type="button" class="btn ghost" data-act="brakeoff" id="brake-off">손실 브레이크 풀기</button>` : ''}
-      ${S.run.hold ? `<p class="warn" id="hold-on">⏸ 일시정지 중 — 새 포지션은 안 들어가요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요</p>
+      ${S.run.hold ? `<p class="warn" id="hold-on">⏸ 일시정지 중 — 새 포지션은 안 들어가요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요${cloud.enabled() ? ' · 텔레그램 /resume으로도 풀 수 있어요' : ''}</p>
       <button type="button" class="btn" data-act="holdoff" id="hold-off">▶ 일시정지 풀기(새 진입 다시)</button>` : `<button type="button" class="btn ghost" data-act="holdon" id="hold-btn">⏸ 일시정지(새 진입만 멈춤)</button>`}
       <p class="dim">${autoSummary(a)}</p>
       ${a.btcAlign !== false && engine.marketNow() !== undefined ? `<p class="dim small">BTC 흐름(15분봉): ${engine.marketNow() === 'up' ? '오름 → 롱만 들어가요' : engine.marketNow() === 'down' ? '내림 → 숏만 들어가요' : '애매함 → 양쪽 다 봐요'}</p>` : ''}
@@ -1517,7 +1517,7 @@ const RENDER = {
     }
     // ☁ 24시간 서버 실전(서버가 풀 수 있게 맡김)
     const ls = cl ? cloud.liveSrv() : null;
-    const SAFE = `<ul class="dim small safe-list"><li>BTC·ETH·SOL·XRP·DOGE만 주문</li><li>레버리지 30배까지</li><li>한 번 진입 증거금은 잔고의 50%까지</li><li>하루 매매 손실(끝난 거래 + 열린 포지션 손익)이 그날 시작 잔고의 ${Math.min(50, S.settings.auto.dayLossPct ?? 50)}%에 닿으면 오토를 멈춤(오토 설정 → 손실 브레이크에서 5~50%) · 출금·입금은 손실로 안 셈</li><li>텔레그램 봇에 /stop → 오토 멈춤 + 서버가 키 사용 중지 · /status → 지금 상태</li></ul>`;
+    const SAFE = `<ul class="dim small safe-list"><li>BTC·ETH·SOL·XRP·DOGE만 주문</li><li>레버리지 30배까지</li><li>한 번 진입 증거금은 잔고의 50%까지</li><li>하루 매매 손실(끝난 거래 + 열린 포지션 손익)이 그날 시작 잔고의 ${Math.min(50, S.settings.auto.dayLossPct ?? 50)}%에 닿으면 오토를 멈춤(오토 설정 → 손실 브레이크에서 5~50%) · 출금·입금은 손실로 안 셈</li><li>텔레그램 봇에 /pause → 일시정지(새 진입만 멈춤) · /resume → 풀기 · /stop → 오토 멈춤 + 서버가 키 사용 중지 · /status → 지금 상태</li></ul>`;
     let srvCard = '';
     if (cl && (S.key || vb)) {
       if (ls && ls.on) {

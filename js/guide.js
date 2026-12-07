@@ -98,6 +98,8 @@ const SECTIONS = {
       [true, '서버가 5분 넘게 멈추면 경고'],
     ]) + '<p class="dim small">종류별로 끄고 켤 수 있어요.</p>')}
     ${card('봇에게 보낼 수 있는 명령', `
+      <div class="gd-cmd"><code>/pause</code><span>오토 일시정지 — 새 포지션만 안 들어가요(열린 포지션의 추가 진입·익절·손절은 계속). <b>/일시정지</b>도 돼요</span></div>
+      <div class="gd-cmd"><code>/resume</code><span>일시정지 풀기 — 다음 신호부터 다시 들어가요. <b>/재개</b>도 돼요</span></div>
       <div class="gd-cmd"><code>/stop</code><span>오토를 멈추고, 서버에 맡긴 실전 키를 더는 안 써요(급할 때 비상 정지)</span></div>
       <div class="gd-cmd"><code>/status</code><span>지금 오토·잔고·포지션 상태</span></div>
       <div class="gd-cmd"><code>/help</code><span>명령 목록</span></div>
@@ -193,6 +195,11 @@ const SECTIONS = {
     ])}</section>`,
 
   new: () => `${hero('🆕', '바뀐 점', '최근 업데이트에서 달라진 것들이에요.')}
+    ${card('v3.6.1 — 텔레그램으로 일시정지', `<ul class="gd-list">
+      <li>텔레그램 봇에 <b>/pause</b>(또는 /일시정지)를 보내면 오토가 일시정지돼요 — 새 포지션만 안 들어가고, 열린 포지션의 추가 진입·익절·손절은 계속해요.</li>
+      <li><b>/resume</b>(또는 /재개)으로 풀어요. 앱 오토 카드의 일시정지 버튼과 같은 거라 어느 쪽에서 켜고 꺼도 돼요.</li>
+      <li>/stop은 예전처럼 오토를 완전히 멈추는 비상 정지예요.</li>
+    </ul>`)}
     ${card('v3.6.0 — 오토 일시정지 · 모든 포지션 닫기', `<ul class="gd-list">
       <li>오토 카드에 <b>⏸ 일시정지(새 진입만 멈춤)</b> 버튼이 생겼어요. 누르면(확인 한 번) <b>새 포지션만</b> 안 들어가요.</li>
       <li>이미 열린 포지션은 그대로 — <b>추가 진입·익절·손절·거미줄 채우기</b>는 계속해요.</li>
