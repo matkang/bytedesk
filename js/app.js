@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.6.3';
+const VERSION = '3.6.4';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1060,12 +1060,11 @@ function exitNowTxt(cur, price, kind) {
   // 드문 경우: 익절이 손실 쪽(물타기로 평단이 바뀜) · 손절이 수익 쪽(수익 지키기)
   return ` · 지금 ${kind === 'tp' ? '손실' : '수익'} ${pct1(Math.abs(cur))}% 지점`;
 }
-// 버튼: 지금 값과 같은 버튼은 노랗게, 사이 값이면 가장 가까운 버튼 아래에 '지금 37.4%'
+// 버튼: 지금 값(또는 가장 가까운 값) 버튼에 노란 테두리만 — 버튼 크기·글자는 그대로(정확한 값은 위 라벨에)
 function exitChips(act, cur, price, off) {
   const mark = cur !== null && cur > 0 ? nearPct(cur) : null;
-  const same = mark !== null && Math.abs(cur - mark) < 0.5;
-  return PCTS.map((v) => `<button type="button" class="chip${v === mark && same ? ' on' : ''}" data-act="${act}" data-v="${v}"${v === mark ? ' data-now="1"' : ''}${off(v) ? ' disabled' : ''}>${v}%${v === mark ? `<em class="cnow">${same ? '지금' : `지금 ${pct1(cur)}%`}</em>` : ''}</button>`).join('')
-    + `<button type="button" class="chip${price ? '' : ' on'}" data-act="${act}" data-v="0"${price ? '' : ' data-now="1"'}>없앰${price ? '' : '<em class="cnow">지금</em>'}</button>`;
+  return PCTS.map((v) => `<button type="button" class="chip" data-act="${act}" data-v="${v}"${v === mark ? ' data-now="1"' : ''}${off(v) ? ' disabled' : ''}>${v}%</button>`).join('')
+    + `<button type="button" class="chip" data-act="${act}" data-v="0"${price ? '' : ' data-now="1"'}>없앰</button>`;
 }
 
 function renderPos() {

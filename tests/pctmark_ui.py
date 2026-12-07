@@ -70,23 +70,23 @@ with sync_playwright() as p:
     put(pg, 'paper', {'start': 10000, 'balance': 10000, 'pos': {'BTCUSDT': pos(px, round(px * 1.025, 1), round(px * (1 - 0.374 / 20), 1))}, 'levs': {}, 'hist': [], 'at': 0, 'since': 0})
     pg.reload(); pg.wait_for_timeout(1500); pg.click('[data-mode=trade]'); pg.wait_for_timeout(500); order(pg, 'BTCUSDT'); pg.wait_for_timeout(500)
     tp = chips(pg, 'tp'); sl = chips(pg, 'slr')
-    on_tp = [c for c in tp if c['on']]; now_tp = [c for c in tp if c['now']]
+    now_tp = [c for c in tp if c['now']]
     check('P1 익절 라벨에 "지금 50%"', '지금 50%' in pg.inner_text('#tpnow'), pg.inner_text('#tpnow'))
-    check('P2 익절 50% 버튼만 노랗게 + "지금"', len(on_tp) == 1 and on_tp[0]['v'] == '50' and '지금' in on_tp[0]['t'] and len(now_tp) == 1, json.dumps(on_tp))
+    check('P2 익절 50% 버튼만 노란 테두리 · 채우기·글자 없음', [c['v'] for c in now_tp] == ['50'] and now_tp[0]['t'] == '50%' and not any(c['on'] for c in tp), json.dumps(now_tp))
     now_sl = [c for c in sl if c['now']]
-    check('P3 손절 사이 값(37.4%) → 가장 가까운 40% 버튼 아래 "지금 37.4%" · 노랑 아님', len(now_sl) == 1 and now_sl[0]['v'] == '40' and '지금 37.4%' in now_sl[0]['t'] and not now_sl[0]['on'] and not any(c['on'] for c in sl), json.dumps(now_sl))
+    check('P3 손절 사이 값(37.4%) → 가장 가까운 40% 버튼에 테두리 · 글자 그대로', [c['v'] for c in now_sl] == ['40'] and now_sl[0]['t'] == '40%' and not any(c['on'] for c in sl), json.dumps(now_sl))
     if __import__('os').environ.get('SHOT'): pg.query_selector('#poscard').screenshot(path=__import__('os').environ['SHOT'] + '/pos.png')
     check('P4 손절 라벨에 "지금 37.4%"', '지금 37.4%' in pg.inner_text('#slnow'), pg.inner_text('#slnow'))
     # 숏 · 익절 없음 · 손절 10%
     put(pg, 'paper', {'start': 10000, 'balance': 10000, 'pos': {'BTCUSDT': pos(px, 0, round(px * (1 + 0.10 / 20), 1), side='short')}, 'levs': {}, 'hist': [], 'at': 0, 'since': 0})
     pg.reload(); pg.wait_for_timeout(1500); pg.click('[data-mode=trade]'); pg.wait_for_timeout(500); order(pg, 'BTCUSDT'); pg.wait_for_timeout(500)
     tp = chips(pg, 'tp'); sl = chips(pg, 'slr')
-    check('P5 익절 없으면 "없앰"이 노랗게 · 라벨 "지금 없음"', [c['v'] for c in tp if c['on']] == ['0'] and '지금 없음' in pg.inner_text('#tpnow'), json.dumps([c for c in tp if c['on']]))
-    check('P6 숏도 손절 10% 버튼 노랗게', [c['v'] for c in sl if c['on']] == ['10'] and '지금 10%' in pg.inner_text('#slnow'), pg.inner_text('#slnow'))
+    check('P5 익절 없으면 "없앰"이 노랗게 · 라벨 "지금 없음"', [c['v'] for c in tp if c['now']] == ['0'] and '지금 없음' in pg.inner_text('#tpnow'), json.dumps([c for c in tp if c['on']]))
+    check('P6 숏도 손절 10% 버튼 노랗게', [c['v'] for c in sl if c['now']] == ['10'] and '지금 10%' in pg.inner_text('#slnow'), pg.inner_text('#slnow'))
     # 바꾼 뒤 표시도 바뀜: 익절 30% 다시 걸기
     pg.click('#poscard [data-act=tp][data-v="30"]'); pg.wait_for_timeout(1200)
     tp = chips(pg, 'tp')
-    check('P7 익절 30%로 다시 걸면 30% 버튼으로 옮겨감', [c['v'] for c in tp if c['on']] == ['30'] and '지금 30%' in pg.inner_text('#tpnow'), pg.inner_text('#tpnow'))
+    check('P7 익절 30%로 다시 걸면 30% 버튼으로 옮겨감', [c['v'] for c in tp if c['now']] == ['30'] and '지금 30%' in pg.inner_text('#tpnow'), pg.inner_text('#tpnow'))
     # 일시정지 문구
     now = int(time.time() * 1000)
     put(pg, 'run', {'on': True, 'env': 'paper', 'hold': True, 'startedAt': now, 'until': 0, 'symbols': ['BTCUSDT'], 'maxTrades': 20, 'count': 0, 'day': '', 'trades': {}})
@@ -99,6 +99,7 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_timeout(1500); pg.click('[data-mode=trade]'); pg.wait_for_timeout(800)
     ab = pg.inner_text('#autobar'); card = pg.inner_text('#autocard')
     check('H3 풀리면 예전 문구("오토 실행 중"·"오토 모드 중")', '오토 실행 중' in ab and '일시정지됨' not in ab and '오토 모드 중' in card and '일시정지됨' not in card and 'held' not in (pg.get_attribute('#autobar', 'class') or ''), ab)
+    check('E0 버튼 크기 모두 같음', pg.evaluate("() => new Set([...document.querySelectorAll('#poscard [data-act=tp], #poscard [data-act=slr]')].map(b => b.offsetWidth + 'x' + b.offsetHeight)).size") == 1)
     check('E 화면 오류 없음', not errs, str(errs[:2]))
     b.close()
 

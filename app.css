@@ -308,9 +308,9 @@ canvas.pix { image-rendering: pixelated; image-rendering: crisp-edges; width: 48
 .chip { display: inline-flex; flex-direction: column; align-items: center; }
 .croe { font-style: normal; font-size: 11px; font-weight: 700; margin-top: 1px; }
 .chip.on .croe.up { color: #0a6a34; } .chip.on .croe.down { color: #9a1020; }
-.cnow { font-style: normal; font-size: 10.5px; font-weight: 700; margin-top: 1px; color: #f5c842; }
-.chip.on .cnow { color: #1a1a1a; }
-.chip[data-now]:not(.on) { border-color: #f5c842; }
+#poscard .chips { display: grid; grid-template-columns: repeat(5, 1fr); } /* 포지션 카드 % 버튼 칸 크기 모두 같게 */
+#poscard .chips .chip { padding-left: 0; padding-right: 0; justify-content: center; }
+.chip[data-now] { border-color: #f5c842; box-shadow: inset 0 0 0 1px #f5c842; } /* 지금 걸린 익절·손절 % */
 .xnow { color: #f5c842; font-weight: 700; }
 .auto .st.on.held { color: #f5c842; }
 #autobar.held .ab-dot { animation: none; }
