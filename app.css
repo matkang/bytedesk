@@ -75,6 +75,7 @@ input[type=range] { padding: 0; border: 0; background: none; accent-color: var(-
 .btn.danger { background: #3a1a22; color: var(--down); border-color: var(--down); }
 .btn.ghost { background: transparent; }
 .btn.big { width: 100%; padding: 15px; font-size: 16px; margin-top: 12px; }
+.btn.inuse, .btn.inuse:disabled { background: transparent; color: var(--long); border-color: var(--long); opacity: 1; }
 .btn.long { background: var(--long); color: #0b1f14; border-color: var(--long); }
 .btn.short { background: var(--short); color: #2a0a0f; border-color: var(--short); }
 .seg { display: flex; background: var(--card2); border-radius: 10px; padding: 3px; gap: 3px; }

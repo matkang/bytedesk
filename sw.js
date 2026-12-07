@@ -1,6 +1,6 @@
 // 앱 파일만 캐시(오프라인에서도 열림). 바이비트 요청은 캐시하지 않는다.
-const VERSION = 'cd-3.6.7';
-// 캐시 이름 = 버전@주소(예: cd-3.6.7@/coindesk/)
+const VERSION = 'cd-3.6.8';
+// 캐시 이름 = 버전@주소(예: cd-3.6.8@/coindesk/)
 const SCOPE = new URL(self.registration.scope).pathname;
 const CACHE = `${VERSION}@${SCOPE}`;
 const ASSETS = [

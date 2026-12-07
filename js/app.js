@@ -23,7 +23,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.6.7';
+const VERSION = '3.6.8';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2630,7 +2630,7 @@ function renderBtOut() {
     <section class="card"><div class="card-h"><b>월별 수익률</b></div>
       ${r.monthly.map((m) => `<div class="bt-mon"><span>${m.k}</span><i><em class="${m.ret >= 0 ? 'pos' : 'neg'}" data-w="${Math.max(2, (Math.abs(m.ret) / maxM) * 100).toFixed(0)}"></em></i><b class="${m.ret >= 0 ? 'up' : 'down'}">${signed(m.ret, 1)}%</b></div>`).join('')}
     </section>
-    ${x.office ? (x.name !== '지금 설정' ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">${x.pull ? '추세 눌림 35를 오토 모드에 쓰기' : '이 회의 설정을 오토 모드에 쓰기'}</button>` : '') : x.name !== '지금 설정' || V.tf !== curTf ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">이 설정을 오토 모드에 쓰기${V.tf !== curTf ? ` (${TF_NAME[V.tf]}으로)` : ''}</button>` : ''}
+    ${x.name !== '지금 설정' && variantInUse(x, V.tf) ? '<button type="button" class="btn big inuse" disabled>✅ 지금 오토 모드에 쓰는 중</button>' : x.office ? (x.name !== '지금 설정' ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">${x.pull ? '추세 눌림 35를 오토 모드에 쓰기' : '이 회의 설정을 오토 모드에 쓰기'}</button>` : '') : x.name !== '지금 설정' || V.tf !== curTf ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">이 설정을 오토 모드에 쓰기${V.tf !== curTf ? ` (${TF_NAME[V.tf]}으로)` : ''}</button>` : ''}
     <details class="card"><summary><b>거래 목록 (최근 100개)</b></summary>
       <div class="bt-list">${r.trades.slice(-100).reverse().map((t) => `<div><span>${new Date(t.openT).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><span>${short(t.sym)} ${t.side === 'long' ? '롱' : '숏'} ${t.src === 'office' ? `회의${t.adds ? `+${t.adds}` : ''}` : `${t.stage}차`}</span><span>${t.reason}</span><b class="${t.pnl >= 0 ? 'up' : 'down'}">${signed(t.pnl)} (${signed(t.roe, 0)}%)</b></div>`).join('')}</div>
     </details>`;
@@ -2664,6 +2664,14 @@ function drawBtCurve(r) {
   g.fillText(new Date(t1).toLocaleDateString('ko-KR'), w - 4, h - 3);
 }
 
+// 백테스트 줄의 설정이 이미 오토 설정과 같은지(3.6.8~): 같으면 '쓰기' 대신 '쓰는 중'으로 보여 줌 — 눌러도 그대로라 적용 안 된 줄 알던 문제
+function variantInUse(v, tf) {
+  const a = S.settings.auto || {};
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  if (v.office) return !!v.set && Object.keys(v.set).every((k) => same(a[k], v.set[k]));
+  if (!v.cfg || tf !== (a.tf || '5')) return false;
+  return Object.keys(v.cfg).filter((k) => k !== 'source' && k !== 'tf').every((k) => same(a[k], v.cfg[k]));
+}
 async function applyVariant(i) {
   const V = btUi.view;
   const v = V.runs[i];
@@ -2679,7 +2687,7 @@ async function applyVariant(i) {
     if (!(await confirmSheet(v.pull ? '추세 눌림 35 쓰기' : '이 회의 설정 쓰기', lines, '적용'))) return;
     S.settings = { ...S.settings, auto: { ...S.settings.auto, ...v.set } };
     await saveSettings();
-    toast('오토 회의 설정을 바꿨어요');
+    toast(v.pull ? '추세 눌림 35를 오토 모드에 넣었어요' : '오토 회의 설정을 바꿨어요');
     RENDER.backtest();
     return;
   }

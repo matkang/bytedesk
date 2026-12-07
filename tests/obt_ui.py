@@ -122,6 +122,7 @@ with sync_playwright() as pw:
     pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
     a = idb(pg, 'settings')['auto']
     check('P5d 쉬기+본전 셋 다 켜짐', a.get('rule') == 'trend35' and a.get('pullWeekend') and a.get('pullLowVol') and a.get('pullBe'), json.dumps({k: a.get(k) for k in ['rule', 'pullWeekend', 'pullLowVol', 'pullBe']}))
+    check('P5f 적용하면 쓰기 버튼이 "쓰는 중"으로 바뀜', pg.query_selector('#bt-out .btn.inuse') is not None and pg.query_selector('#bt-out [data-bapply]') is None and '쓰는 중' in txt(pg, '#bt-out'))
     pg.goto(URL + '#auto'); pg.wait_for_timeout(500)
     check('P5e 오토 설정 화면에 셋 다 체크', pg.is_checked('#f-pwk') and pg.is_checked('#f-plv') and pg.is_checked('#f-pbe'))
     pg.goto(URL + '#backtest'); pg.wait_for_timeout(400)
