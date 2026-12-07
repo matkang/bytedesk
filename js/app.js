@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.4.2';
+const VERSION = '3.4.3';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1409,7 +1409,6 @@ const RENDER = {
       <button type="button" data-go="manual"><b>🗳 회의 진입 설정(수동)</b><span>사무실에서 직접 연 회의로 진입할 때 · 증거금·배율·익절/손절·최소 확신도·판정 바로 진입</span></button>
       <button type="button" data-go="pro"><b>⚡ 프로 모드 설정 · 변동성 레이더</b><span>날씨별 배율·폭풍 비중 줄임·거미줄 진입·뉴스·BTC 뚜렷 등 켬/끔 · 코인별 날씨</span></button>
       <button type="button" data-go="cloud"><b>☁ 24시간 서버 ${cloud.enabled() ? '· 연결됨' : '· 로그인'}</b><span>${cloud.enabled() ? `${esc(cloud.email())} · ${beatText()}` : 'Google로 로그인하면 폰·패드를 꺼도 모의 투자·오토 모드가 계속 돌아요'}</span></button>
-      ${sync.enabled() ? `<button type="button" data-go="sync"><b>깃허브 기기 연동 (예전 방식)</b><span>연결됨 · ${esc(sync.deviceName())} · ${sync.isLeader() ? '작동 중' : '보는 중'} · 24시간 서버 로그인으로 바꾸는 걸 추천해요</span></button>` : ''}
       <button type="button" data-go="backtest"><b>백테스트</b><span>지금 오토 설정을 과거 차트(최대 2년)에 돌려 보기</span></button>
       <button type="button" data-go="history"><b>매매 기록</b><span>종료된 매매 손익·앱 기록</span></button>
       <button type="button" data-act="sfx"><b>효과음 ${sfx.settings().on ? '켜짐' : '꺼짐'}</b><span>회의 말소리·판정·진입·익절/손절 소리 · 크기 ${Math.round(sfx.settings().vol * 100)}% · 누르면 ${sfx.settings().on ? '크기 바꾸기/끄기' : '켜기'} · 아이폰은 무음 모드면 안 들려요</span></button>

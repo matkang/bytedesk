@@ -54,7 +54,7 @@ with sync_playwright() as pw:
     connect(A, 'ghp_WRONG')
     check('S1 틀린 토큰 거부', '토큰' in txt(A, '#toast') and not idb(A, 'sync'), txt(A, '#toast'))
     A.fill('#sy-name', '아이폰'); A.fill('#sy-token', 'ghp_TEST'); A.click('[data-act=syconnect]'); A.wait_for_timeout(1500)
-    check('S0b 연결된 기기는 설정 메뉴에 깃허브 연동이 보임(끊을 수 있게)', '기기 연동' in (A.goto(URL + '#settings') or A.wait_for_timeout(400) or txt(A, '#settings-body')))
+    check('S0b 연결된 기기도 설정 메뉴엔 깃허브 연동이 없음(위쪽 ⇄ 버튼으로 열림)', '기기 연동' not in (A.goto(URL + '#settings') or A.wait_for_timeout(400) or txt(A, '#settings-body')) and A.locator('[data-sync]').count() == 1)
     A.goto(URL + '#sync'); A.wait_for_timeout(400)
     d = gh.doc()
     check('S2 첫 기기 연결 → 비공개 Gist 생성, 이 기기가 작동', d and d['lease']['name'] == '아이폰' and '⇄작동' in strip(A) and d['data']['paper'], strip(A))
