@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.6.2';
+const VERSION = '3.6.3';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -585,18 +585,21 @@ function renderAutoBar() {
   const r = S.run;
   let html = '';
   let live = false;
+  let held = false;
   if (r && r.on) {
+    held = !!r.hold;
     live = r.env === 'live';
     const left = Math.max(0, r.until - Date.now());
     const leftTxt = r.until > 0 ? `${Math.floor(left / 3600e3)}:${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, '0')} 남음` : '끄기 전까지 계속';
     const open = Object.keys(r.trades || {}).length;
     const who = r.runner === 'server' || (!live && cloud.enabled()) ? '☁서버' : r.device && r.device !== DEVICE_ID ? (r.deviceName || '다른 기기') : '이 기기';
-    html = `<i class="ab-dot"></i><span class="ab-t">${r.hold ? '⏸ 일시정지 · ' : ''}오토 실행 중 · ${runForTxt(r)} · ${live ? '실전' : '모의'} · ${who} · 오늘 ${r.day === engine.kstDay() ? r.count + open : open}/${r.maxTrades}회 · ${leftTxt}</span>`;
+    html = `<i class="ab-dot"></i><span class="ab-t">${r.hold ? '⏸ 오토 일시정지됨' : '오토 실행 중'} · ${runForTxt(r)} · ${live ? '실전' : '모의'} · ${who} · 오늘 ${r.day === engine.kstDay() ? r.count + open : open}/${r.maxTrades}회 · ${leftTxt}</span>`;
   }
-  if (html === autobarHtml && el.hidden === !html) return;
+  if (html === autobarHtml && el.hidden === !html && el.classList.contains('held') === held) return;
   autobarHtml = html;
   el.innerHTML = html;
   el.className = live ? 'live' : '';
+  if (held) el.classList.add('held'); // 일시정지되면 점이 깜빡이지 않음
   el.hidden = !html;
   el.onclick = () => { go('trade'); setTimeout(() => { const c = $('#autocard'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120); };
 }
@@ -1041,6 +1044,30 @@ function updateRoe() {
   document.querySelectorAll('#poscard [data-act=slr]').forEach((b) => { const v = Number(b.dataset.v); b.disabled = v > 0 && v <= -lp.roe; }); // 이미 넘은 손실률
 }
 
+// 지금 걸린 익절·손절이 평단 기준 몇 %(증거금 대비)인지 — '다시 걸기' 버튼에 표시
+// 익절: 평단보다 유리한 쪽 수익률 · 손절: 평단보다 불리한 쪽 손실률(손절이 수익 쪽에 걸려 있으면 음수)
+function exitPct(p, price, kind) {
+  if (!price || !p.avg || !p.lev) return null;
+  const v = (price / p.avg - 1) * (p.side === 'long' ? 1 : -1) * p.lev * 100;
+  return kind === 'tp' ? v : -v;
+}
+const nearPct = (v) => PCTS.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+const pct1 = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+function exitNowTxt(cur, price, kind) {
+  if (!price) return ' · 지금 없음';
+  if (cur === null) return '';
+  if (cur > 0) return ` · 지금 ${pct1(cur)}%`;
+  // 드문 경우: 익절이 손실 쪽(물타기로 평단이 바뀜) · 손절이 수익 쪽(수익 지키기)
+  return ` · 지금 ${kind === 'tp' ? '손실' : '수익'} ${pct1(Math.abs(cur))}% 지점`;
+}
+// 버튼: 지금 값과 같은 버튼은 노랗게, 사이 값이면 가장 가까운 버튼 아래에 '지금 37.4%'
+function exitChips(act, cur, price, off) {
+  const mark = cur !== null && cur > 0 ? nearPct(cur) : null;
+  const same = mark !== null && Math.abs(cur - mark) < 0.5;
+  return PCTS.map((v) => `<button type="button" class="chip${v === mark && same ? ' on' : ''}" data-act="${act}" data-v="${v}"${v === mark ? ' data-now="1"' : ''}${off(v) ? ' disabled' : ''}>${v}%${v === mark ? `<em class="cnow">${same ? '지금' : `지금 ${pct1(cur)}%`}</em>` : ''}</button>`).join('')
+    + `<button type="button" class="chip${price ? '' : ' on'}" data-act="${act}" data-v="0"${price ? '' : ' data-now="1"'}>없앰${price ? '' : '<em class="cnow">지금</em>'}</button>`;
+}
+
 function renderPos() {
   const el = $('#poscard');
   if (ui.drag && el.contains(document.activeElement)) return; // 슬라이더 끄는 중
@@ -1057,10 +1084,10 @@ function renderPos() {
       <div><small>익절</small>${p.tp ? fmtPrice(p.tp) : '없음'}</div><div><small>손절</small>${p.sl ? fmtPrice(p.sl) : '없음'}</div>
       <div><small>청산가</small>${p.liq ? fmtPrice(p.liq) : '-'}</div><div></div>
     </div>
-    <div class="lbl">익절 다시 걸기 (평단 기준 수익률)</div>
-    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="tp" data-v="${v}"${v <= lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="tp" data-v="0">없앰</button></div>
-    <div class="lbl">손절 다시 걸기 (평단 기준 손실률)</div>
-    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="slr" data-v="${v}"${v <= -lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="slr" data-v="0">없앰</button></div>
+    <div class="lbl">익절 다시 걸기 (평단 기준 수익률)<span class="xnow" id="tpnow">${exitNowTxt(exitPct(p, p.tp, 'tp'), p.tp, 'tp')}</span></div>
+    <div class="chips">${exitChips('tp', exitPct(p, p.tp, 'tp'), p.tp, (v) => v <= lp.roe)}</div>
+    <div class="lbl">손절 다시 걸기 (평단 기준 손실률)<span class="xnow" id="slnow">${exitNowTxt(exitPct(p, p.sl, 'sl'), p.sl, 'sl')}</span></div>
+    <div class="chips">${exitChips('slr', exitPct(p, p.sl, 'sl'), p.sl, (v) => v <= -lp.roe)}</div>
     <div class="lbl">추가 진입 (사용 가능 잔고의)</div>
     <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="add" data-v="${v}">${v}%</button>`).join('')}</div>
     <div class="lbl">닫기</div>
@@ -1119,12 +1146,12 @@ function renderAuto() {
     const trades = Object.entries(S.run.trades || {});
     const ownN = trades.filter(([, t]) => !t.adopted).length; // 이어받은 회의 포지션은 오토 횟수에 안 셈
     const elsewhere = S.run.env === 'live' && S.run.runner !== 'server' && S.run.device && S.run.device !== DEVICE_ID && Date.now() - (S.run.hb || 0) <= 180e3;
-    body = `<p class="st on">⚡ 오토 모드 중 — ${S.run.symbols.map(short).join('·')} · ${TF_NAME[a.tf || '5']}</p>
+    body = `<p class="st on${S.run.hold ? ' held' : ''}">${S.run.hold ? '⏸ 오토 일시정지됨' : '⚡ 오토 모드 중'} — ${S.run.symbols.map(short).join('·')} · ${TF_NAME[a.tf || '5']}</p>
       ${elsewhere ? `<p class="dim small">📱 ${esc(S.run.deviceName || '다른 기기')}에서 돌리는 중 — 이 기기는 보기만 해요. 그 기기가 3분 넘게 꺼져 있으면 이 기기가 이어받아요(이 앱이 켜져 있을 때).</p>` : S.run.env === 'live' && S.run.runner !== 'server' ? `<p class="dim small">📱 실전 오토는 이 기기가 돌려요 — 앱을 꺼 두면 멈춰 있다가, 다른 기기가 켜져 있으면 그 기기가 이어받아요.</p>${cloud.enabled() ? '' : `<p class="warn" id="dup-warn">${DUP_WARN}</p>`}` : ''}
-      <p class="dim">${runForTxt(S.run)} 실행 중 · 오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + ownN}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${ownN}${trades.length > ownN ? ` · 이어받음 ${trades.length - ownN}` : ''}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
+      <p class="dim">${runForTxt(S.run)} ${S.run.hold ? '일시정지됨(새 진입만 멈춤)' : '실행 중'} · 오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + ownN}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${ownN}${trades.length > ownN ? ` · 이어받음 ${trades.length - ownN}` : ''}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
       ${S.run.pauseUntil && S.run.pauseUntil > Date.now() ? `<p class="warn" id="brake-on">⏸ 손실 브레이크 — 한국 시간 ${new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16)}까지 새 진입을 쉬어요(열린 포지션 관리는 계속)</p>
       <button type="button" class="btn ghost" data-act="brakeoff" id="brake-off">손실 브레이크 풀기</button>` : ''}
-      ${S.run.hold ? `<p class="warn" id="hold-on">⏸ 일시정지 중 — 새 포지션은 안 들어가요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요${cloud.enabled() ? ' · 텔레그램 /resume으로도 풀 수 있어요' : ''}</p>
+      ${S.run.hold ? `<p class="warn" id="hold-on">⏸ 일시정지됨 — 새 포지션은 안 들어가요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요${cloud.enabled() ? ' · 텔레그램 /resume으로도 풀 수 있어요' : ''}</p>
       <button type="button" class="btn" data-act="holdoff" id="hold-off">▶ 일시정지 풀기(새 진입 다시)</button>` : `<button type="button" class="btn ghost" data-act="holdon" id="hold-btn">⏸ 일시정지(새 진입만 멈춤)</button>`}
       <p class="dim">${autoSummary(a)}</p>
       ${a.btcAlign !== false && engine.marketNow() !== undefined ? `<p class="dim small">BTC 흐름(15분봉): ${engine.marketNow() === 'up' ? '오름 → 롱만 들어가요' : engine.marketNow() === 'down' ? '내림 → 숏만 들어가요' : '애매함 → 양쪽 다 봐요'}</p>` : ''}
