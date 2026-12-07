@@ -24,6 +24,7 @@
 - 로그인: **Google**(Supabase Auth PKCE) + 예전 이메일 계정(형). `/bd/signup`은 닫힘. 처음 여는 사람은 첫 화면(동의 + Google로 시작 / 로그인 없이 이 기기에서만).
 - 자리: 가입 순서 앞의 N명(`app_secret.max_users`, 기본 20)만 서버 사용 · 맨 처음 계정 = 관리자. 계정 삭제 = act `deleteMe`.
 - 관리자 감시: tick이 `app_secret.tick_stat`(처리 시간·밀린 사람·연속 오류)을 남김 → 35초 넘거나 밀리면 관리자 텔레그램(1시간에 한 번), 같은 사람 5분 연속 오류면 그 사람+관리자(6시간에 한 번). 관리자 텔레그램 `/admin` = 상태 보고.
+- 매일 9시(KST) 텔레그램 '어제 성적'(`live.ts dailySummary`·`dailyText`, 3.4.1~): 모의·실전 같은 모양 — `[모의]/[실전] 거래·승패·손익` 줄 + `잔고·열린 포지션·오토` 줄. 실전 칸은 서버에 실전 키가 있거나 어제 실전 거래가 있을 때만, 잔고는 바이비트 USDT `walletBalance`(평가 손익 빼고, 모의 잔고와 같은 뜻).
 - 실전 키 상태 `kv.keyinfo`(만료일·거절 횟수): 만료 7일 전 하루 한 번 알림 · 바이비트가 10003/33004로 3분 연속 거절하면 서버 실전 멈춤 + 알림.
 - 표: `kv`(사용자별 settings·paper·run·logs·tags·meets·prefs·livepos·livesrv·liveguard, `rev`로 동시 수정 막음), `trades`(+ RPC `trade_stats`, `margin` 포함), `notify`(텔레그램), `live_key`(서버가 맡은 실전 키, 서비스 키로 AES-GCM), `kv_backup`, `app_secret`, `app_versions`(커밋별 코드 백업).
 - 실전 안전장치(`live.ts`): 5개 코인만 · 레버리지 `strategy.LIMITS.maxLev`(30) · 한 번 증거금 잔고 50% · 하루 **매매** 손실 한도(설정 `auto.dayLossPct` 5~50%, 서버 상한 50% · 출금·입금은 손실 아님) · 텔레그램 `/stop`.

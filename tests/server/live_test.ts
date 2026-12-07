@@ -344,5 +344,37 @@ ok('BK4 새로 걸린 브레이크는 다시 알림(모의 표시)', TG.length =
   ok('NW4 처음부터 못 받으면 오류', err === '뉴스 503', err);
   NEWS_FAIL = false;
 }
+// ⑬ 어제 성적(매일 9시): 모의·실전 같은 모양 — 거래 줄 + 잔고·열린 포지션·오토 줄
+{
+  const now = Date.parse('2026-12-07T10:00:00+09:00');
+  const yAt = Date.parse('2026-12-06T12:00:00+09:00');
+  BB.authFail = false; BB.equity = 1234.5;
+  const savedPos = BB.pos;
+  BB.pos = [{ symbol: 'BTCUSDT', side: 'Buy', size: '0.01', avgPrice: '60000', leverage: '10', markPrice: '60000', liqPrice: '0', takeProfit: '', stopLoss: '', unrealisedPnl: '0', positionIM: '60', positionValue: '600', positionIdx: 0, createdTime: '1' },
+    { symbol: 'ETHUSDT', side: 'Buy', size: '0.1', avgPrice: '3000', leverage: '10', markPrice: '3000', liqPrice: '0', takeProfit: '', stopLoss: '', unrealisedPnl: '0', positionIM: '30', positionValue: '300', positionIdx: 0, createdTime: '1' }];
+  await live.putLiveKey('dy', 'KEYdaily123', 'secretdaily');
+  DB.trades.push(
+    { user_id: 'dy', mode: 'paper', sym: 'BTCUSDT', at: yAt, pnl: 500 }, { user_id: 'dy', mode: 'paper', sym: 'BTCUSDT', at: yAt + 1, pnl: -100 },
+    { user_id: 'dy', mode: 'live', sym: 'BTCUSDT', at: yAt, pnl: 3 }, { user_id: 'dy', mode: 'live', sym: 'ETHUSDT', at: yAt + 1, pnl: -1.2 }, { user_id: 'dy', mode: 'live', sym: 'SOLUSDT', at: yAt + 2, pnl: 0.5 },
+    { user_id: 'dy', mode: 'live', sym: 'SOLUSDT', at: now - 3600e3, pnl: 99 }); // 오늘 거래는 안 셈
+  DB.notify.push({ user_id: 'dy', tg_token: 'tok', tg_chat: 'chat', sent: [] });
+  const stP = { balance: 13946.81, pos: {} };
+  const runL = { on: true, env: 'live', runner: 'server' };
+  const n0 = TG.length;
+  const sent = await live.dailySummary('dy', await core.getNotify('dy'), stP, runL, M, now);
+  const want = ['📊 어제(12/06) 성적', '[모의] 거래 2회 · 승 1 패 1 (50%) · 손익 +400.00 USDT', '잔고 13,946.81 USDT · 열린 포지션 0개 · 오토 꺼짐',
+    '[실전] 거래 3회 · 승 2 패 1 (67%) · 손익 +2.30 USDT', '잔고 1,234.50 USDT · 열린 포지션 2개 · 오토 켜짐'].join('\n');
+  ok('DY1 모의·실전 같은 모양(실전도 잔고·열린 포지션·오토)', sent === true && TG.length === n0 + 1 && TG[TG.length - 1] === want, String(TG[TG.length - 1]));
+  ok('DY2 같은 날은 한 번만', (await live.dailySummary('dy', await core.getNotify('dy'), stP, runL, M, now + 600e3)) === false && TG.length === n0 + 1);
+  ok('DY3 9시 전엔 안 보냄', (await live.dailySummary('dy', { ...(await core.getNotify('dy')), last_daily: null }, stP, runL, M, Date.parse('2026-12-07T08:30:00+09:00'))) === false && TG.length === n0 + 1);
+  DB.notify.push({ user_id: 'dy2', tg_token: 'tok', tg_chat: 'chat', sent: [] });
+  await live.dailySummary('dy2', await core.getNotify('dy2'), { balance: 10000, pos: { BTCUSDT: {} } }, { on: true, env: 'paper' }, M, now);
+  ok('DY4 실전 안 쓰면 모의만(오토 켜짐)', TG[TG.length - 1] === '📊 어제(12/06) 성적\n[모의] 거래 0회 · 손익 +0.00 USDT\n잔고 10,000.00 USDT · 열린 포지션 1개 · 오토 켜짐', String(TG[TG.length - 1]));
+  DB.notify.push({ user_id: 'dy3', tg_token: 'tok', tg_chat: 'chat', sent: [] });
+  DB.trades.push({ user_id: 'dy3', mode: 'live', sym: 'BTCUSDT', at: yAt, pnl: -2 });
+  await live.dailySummary('dy3', await core.getNotify('dy3'), { balance: 10000, pos: {} }, { on: false, env: 'live' }, M, now);
+  ok('DY5 서버에 실전 키 없이 실전 거래만 있으면 실전 칸은 잔고 대신 안내', TG[TG.length - 1] === '📊 어제(12/06) 성적\n[모의] 거래 0회 · 손익 +0.00 USDT\n잔고 10,000.00 USDT · 열린 포지션 0개 · 오토 꺼짐\n[실전] 거래 1회 · 승 0 패 1 (0%) · 손익 -2.00 USDT\n잔고·포지션 확인 못 함 · 오토 꺼짐', String(TG[TG.length - 1]));
+  BB.pos = savedPos;
+}
 console.log(`\n총 ${pass + fail}개 중 통과 ${pass}개`);
 Deno.exit(0);
