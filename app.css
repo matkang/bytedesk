@@ -1,7 +1,7 @@
 @font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11.woff2') format('woff2'); font-display: swap; }
 @font-face { font-family: 'Galmuri11'; font-weight: 700; src: url('fonts/Galmuri11-Bold.woff2') format('woff2'); font-display: swap; }
 :root {
-  --bg: #15151f;
+  --bg: #000000;
   --card: #1f1f2d;
   --card2: #282839;
   --line: #34344a;
@@ -33,7 +33,7 @@ input[type=range] { padding: 0; border: 0; background: none; accent-color: var(-
 [hidden] { display: none !important; }
 .up { color: var(--up); } .down { color: var(--down); } .dim { color: var(--dim); } .center { text-align: center; }
 
-#topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: rgba(21,21,31,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+#topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: rgba(0,0,0,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
 #modes { display: flex; flex: 1; gap: 6px; }
 .mode-btn { flex: 1; padding: 9px 0; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-weight: 700; letter-spacing: .5px; }
 .mode-btn.on { background: var(--accent); color: #1a1a1a; border-color: var(--accent); }
@@ -117,7 +117,7 @@ input[type=range] { padding: 0; border: 0; background: none; accent-color: var(-
 
 /* 화면 */
 .screen { min-height: 100vh; }
-.screen-head { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: rgba(21,21,31,.96); border-bottom: 1px solid var(--line); }
+.screen-head { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: rgba(0,0,0,.96); border-bottom: 1px solid var(--line); }
 .screen-head h1 { font-size: 17px; margin: 0; }
 .back-btn { border: 0; background: none; color: var(--accent); font-weight: 700; padding: 6px 2px; }
 .menu { display: flex; flex-direction: column; gap: 8px; }
@@ -153,7 +153,7 @@ input[type=range] { padding: 0; border: 0; background: none; accent-color: var(-
 .dca td:first-child { white-space: nowrap; }
 
 /* ── 레트로 픽셀 테마 ───────────────────────────── */
-:root { --bg: #14142a; --card: #1c1c36; --card2: #24244a; --line: #3a3a6a; --accent: #f5c842; }
+:root { --bg: #000000; --card: #1c1c36; --card2: #24244a; --line: #3a3a6a; --accent: #f5c842; }
 body { -webkit-font-smoothing: none; }
 .mode-btn, #settings-btn { border-radius: 0; border: 2px solid #0b0b18; background: #22224a; box-shadow: 3px 3px 0 #0b0b18; }
 .mode-btn.on { background: repeating-linear-gradient(0deg, #f5c842 0 3px, #e7b92f 3px 5px); color: #1a1a1a; }
