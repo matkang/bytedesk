@@ -86,9 +86,18 @@ r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70, { agree: 3 }) }), { ...cfg, of
 check('U26 3개면 진입', r.n === 1);
 // 추세 눌림 35 줄
 const pr = pullRows({ ...cfg, firstPct: 20, lev: 20 });
-check('U27 추세 눌림 35 줄 3개(지금·10%10배·5%20배) · 규칙만으로 바꿈', pr.length === 3 && pr.every((x) => x.pull && x.set.rule === 'trend35' && x.set.source === 'rule') && pr[1].set.firstPct === 10);
+check('U27 추세 눌림 35 줄 5개(지금·10%10배·5%20배·쉬기·쉬기+본전) · 규칙만으로 바꿈', pr.length === 5 && pr[3].set.pullWeekend && pr[3].set.pullLowVol && !pr[3].set.pullBe && pr[4].set.pullBe && pr.every((x) => x.pull && x.set.rule === 'trend35' && x.set.source === 'rule') && pr[1].set.firstPct === 10);
 const po = officeOpt(cfg, pro, {}, true);
 check('U28 추세 눌림은 회의 거르기·추가 매수 없이 익절 ×2', po.minConf === 0 && po.addMax === 0 && po.rr === 2 && !po.trend && !po.agree);
 r = run(bars({ 20: { h: 102.5 } }), V({ 10: { side: 'long', conf: 99, slD: 0.01, mkt: null } }), { ...cfg, officeMinConf: 80, officeTrend: true });
 check('U29 officeOpt(pull)로 돌리면 회의 기준 상관없이 진입', bt.simulate({ ETHUSDT: { bars: bars({ 20: { h: 102.5 } }), fund: [], P: bt.prepare(bars(), '5'), inst } }, cfg, pro, { tf: '5', from: T0, office: officeOpt({ ...cfg, officeMinConf: 80 }, pro, { ETHUSDT: V({ 10: { side: 'long', conf: 99, slD: 0.01, mkt: null } }) }, true) }).n === 1 && r.n === 0);
+// 3.6.7 백테스트: 주말·잔잔 쉬기 · 본전 지키기
+const PV = (x) => V({ 10: { side: 'long', conf: 99, slD: 0.01, mkt: null, ...x } });
+const runP = (b, v, set) => { const c = { ...cfg, ...set }; return bt.simulate({ ETHUSDT: { bars: b, fund: [], P: bt.prepare(b, '5'), inst } }, c, pro, { tf: '5', from: T0, office: officeOpt(c, pro, { ETHUSDT: v }, true) }); };
+check('U30 주말 쉬기: 주말 신호는 건너뜀', runP(bars({ 20: { h: 102.5 } }), PV({ wk: true }), { pullWeekend: true }).n === 0 && runP(bars({ 20: { h: 102.5 } }), PV({ wk: true }), {}).n === 1);
+check('U31 잔잔 쉬기: ATR 0.2%면 건너뜀', runP(bars({ 20: { h: 102.5 } }), PV({ atrPct: 0.2 }), { pullLowVol: true }).n === 0 && runP(bars({ 20: { h: 102.5 } }), PV({ atrPct: 0.5 }), { pullLowVol: true }).n === 1);
+// 본전 지키기: 101(1R) 닿은 뒤 99 아래로 → 끄면 손절(99), 켜면 진입가+수수료 근처
+const bePath = { 15: { h: 101.1 }, 20: { l: 98.5 } };
+const r0 = runP(bars(bePath), PV({}), {}), r1 = runP(bars(bePath), PV({}), { pullBe: true });
+check('U32 본전 지키기: 1R 뒤 되돌아오면 손절 대신 본전', r0.trades[0].exit === 99 && r1.trades[0].exit >= 100 - 1e-9 && r1.trades[0].exit <= 100.12 + 1e-9 && r1.trades[0].pnl > r0.trades[0].pnl, `${r0.trades[0].exit} / ${r1.trades[0].exit}`);
 console.log(`총 ${n}개 중 통과 ${ok}개`);

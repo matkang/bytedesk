@@ -2,7 +2,7 @@
 // 이 앱이 연 매매만 관리한다(직접 연 포지션은 건드리지 않음). 한 기기에서 탭 하나만 돌도록 Web Locks로 잠근다.
 import { S, emit, log, saveRun, posOf, unit, tagTrade } from './state.js';
 import { explain, roundStep } from './bybit.js';
-import { analyze, entryPlan, tpPrice, autoSlPrice, fixedSlPrice, dcaDue, short, needsHtf, htfTrend, atrExits, marketTrend, firstPctFor, webPlan, webWant, LIMITS, ruleTf, pullSignal, trendDir, officeAgree } from './strategy.js';
+import { analyze, entryPlan, tpPrice, autoSlPrice, fixedSlPrice, dcaDue, short, needsHtf, htfTrend, atrExits, marketTrend, firstPctFor, webPlan, webWant, LIMITS, ruleTf, pullSignal, trendDir, officeAgree, PULL } from './strategy.js';
 
 let refreshFn = async () => {};
 let meetingFn = null;
@@ -727,7 +727,8 @@ async function pullSig(sym) {
   if (!barsFn) return null;
   try {
     const [b15, b60] = await Promise.all([barsFn(sym, '15'), barsFn(sym, '60')]);
-    const sig = pullSignal(S.bars[sym], b15, b60);
+    const a = S.settings.auto;
+    const sig = pullSignal(S.bars[sym], b15, b60, { weekend: !!a.pullWeekend, lowVol: !!a.pullLowVol });
     if (sig) log('signal', sym, `[추세 눌림] ${short(sym)} ${sig.side === 'long' ? '오름' : '내림'} 추세에서 RSI ${sig.rsi.toFixed(0)}까지 눌림 → ${sig.side === 'long' ? '롱' : '숏'}`);
     return sig;
   } catch { return null; }
@@ -757,7 +758,7 @@ async function open0(sym, side, an, px, src = 'rule', meta = null) {
   const sl0 = ex ? roundStep(ex.sl, inst.tick) : cfg.slPct > 0 ? roundStep(fixedSlPrice(px, side, lev, cfg.slPct), inst.tick) : undefined;
   const web = webStart(sym, plan, px, sl0 ? Math.abs(px - Number(sl0)) : (an.atr > 0 ? an.atr * 1.5 : 0), inst);
   await S.client.marketOrder({ symbol: sym, side: side === 'long' ? 'Buy' : 'Sell', qty: roundStep(web ? web.slice : plan.qty, inst.step), tp, sl: sl0, linkId: `cd-${Date.now()}` });
-  S.run.trades[sym] = { side, stage: 1, openedAt: Date.now(), lev, src, ...(ex ? { tp: Number(tp), sl: Number(sl0) } : {}), ...(pull ? { pull: 1 } : {}), ...(web ? { web } : {}) };
+  S.run.trades[sym] = { side, stage: 1, openedAt: Date.now(), lev, src, ...(ex ? { tp: Number(tp), sl: Number(sl0) } : {}), ...(pull ? { pull: 1, entry: px, slD: px * pull.slD } : {}), ...(web ? { web } : {}) };
   if (web) webCount();
   if (meta && S.run.ovote) delete S.run.ovote[sym]; // 진입했으니 연속 판정은 처음부터
   await saveRun();
@@ -768,10 +769,26 @@ async function open0(sym, side, an, px, src = 'rule', meta = null) {
   if (p && !ex && cfg.autoSl && cfg.slAfterStage <= 1) await placeSl(sym, p, inst, 1);
 }
 
+// 추세 눌림 35 본전 지키기(3.6.7~): 진입 뒤 가격이 손절 거리만큼(1R) 유리하게 가면 손절을 진입가 + 수수료로 올림(한 번만)
+async function pullBreakeven(sym, pos, t, inst) {
+  const dir = t.side === 'long' ? 1 : -1;
+  const since = (S.bars[sym] || []).filter((b) => b.t + 300e3 > (t.openedAt || 0));
+  const tk = S.tickers[sym];
+  const last = (tk && tk.last) || t.entry;
+  const hi = Math.max(last, ...since.map((b) => b.h));
+  const lo = Math.min(last, ...since.map((b) => b.l));
+  if ((dir > 0 ? hi - t.entry : t.entry - lo) < PULL.beR * t.slD) return;
+  const sl = roundStep(t.entry * (1 + dir * PULL.beFee), inst.tick);
+  t.be = 1; t.sl = Number(sl);
+  await saveRun();
+  await setExits(sym, pos, { tp: t.tp, sl });
+  log('sl', sym, `[추세 눌림] ${short(sym)} 손절 거리만큼 이익 — 손절을 진입가(${sl})로 올렸어요(본전 지키기)`);
+}
 async function manage(sym, pos, t, an, cfg) {
   const inst = await S.market.instrument(sym);
   // ATR 방식으로 연 매매: 물타기 없음, 걸어 둔 익절·손절이 빠졌으면 다시 걸기만
   if (t.sl) {
+    if (t.pull && cfg.pullBe && !t.be && t.entry > 0 && t.slD > 0) await pullBreakeven(sym, pos, t, inst);
     if ((!pos.sl || !pos.tp) && !(await setExits(sym, pos, { tp: t.tp, sl: t.sl }))) log('sl', sym, `${short(sym)} 익절 ${t.tp} · 손절 ${t.sl} 다시 걸었어요`);
     return;
   }

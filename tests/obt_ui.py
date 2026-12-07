@@ -45,7 +45,7 @@ with sync_playwright() as pw:
     check('O3 끝남 · 회의 몇 번 열었는지', ok and '끝' in prog and '회의' in prog and '다시 열어 봄' in prog, f'{time.time() - t0:.0f}초 · {prog}')
     rows = pg.query_selector_all('.bt-cmp tbody tr')
     cmp = txt(pg, '.bt-cmp')
-    check('O4 회의 설정 비교 표(지금 설정·추가 매수 끔·익절 거리 · 추세 거르기 · 📈 추세 눌림 35 3줄 · 손익비 칸)', len(rows) >= 11 and '지금 설정' in cmp and '추가 매수 끔' in cmp and '익절 거리 1.5배' in cmp and '추세 같은 방향만' in cmp and cmp.count('추세 눌림 35') == 3 and '손익비' in txt(pg, '.bt-cmp thead'), f'{len(rows)}줄')
+    check('O4 회의 설정 비교 표(지금 설정·추가 매수 끔·익절 거리 · 추세 거르기 · 📈 추세 눌림 35 3줄 · 손익비 칸)', len(rows) >= 11 and '지금 설정' in cmp and '추가 매수 끔' in cmp and '익절 거리 1.5배' in cmp and '추세 같은 방향만' in cmp and cmp.count('추세 눌림 35') == 5 and '손익비' in txt(pg, '.bt-cmp thead'), f'{len(rows)}줄')
     det = txt(pg, '#bt-detail')
     check('O5 지금 설정 요약이 회의 진입 설정', '회의 진입' in det and '확신도 65%↑' in det and '익절 = 손절 거리×2' in det, det[:200].replace('\n', ' '))
     check('O6 회의 추가 매수 줄', '회의 추가 매수한 거래' in det)
@@ -83,7 +83,7 @@ with sync_playwright() as pw:
     rows = pg.query_selector_all('.bt-cmp tbody tr')
     cmp = txt(pg, '.bt-cmp')
     check('F1 72가지 찾는 진행 표시', '/72' in seen, seen)
-    check('F2 끝 · 지금 설정 + 좋은 8개 + 승률 1등 + 추세 눌림 35(12~13줄)', ok and '72가지' in txt(pg, '#bt-prog') and 12 <= len(rows) <= 13 and '지금 설정' in rows[0].inner_text() and '추세 눌림 35' in rows[-1].inner_text(), f'{len(rows)}줄 · {time.time() - t0:.0f}초')
+    check('F2 끝 · 지금 설정 + 좋은 8개 + 승률 1등 + 추세 눌림 35 5줄(14~15줄)', ok and '72가지' in txt(pg, '#bt-prog') and 14 <= len(rows) <= 15 and '지금 설정' in rows[0].inner_text() and '추세 눌림 35' in rows[-1].inner_text(), f'{len(rows)}줄 · {time.time() - t0:.0f}초')
     check('F3 🏆 수익률 1등 · 🎯 승률 1등 표시', '🏆' in cmp and '🎯' in cmp and '승률 1등' in txt(pg, '#bt-out'))
     rets = pg.evaluate("[...document.querySelectorAll('.bt-cmp tbody tr')].slice(1,9).map(r=>parseFloat(r.children[3].textContent))")
     check('F4 찾은 설정은 손익비 순', all(rets[i] >= rets[i + 1] - 0.005 for i in range(len(rets) - 1)), str(rets))
@@ -110,6 +110,20 @@ with sync_playwright() as pw:
     pg.check('#f-otrend'); pg.check('#f-oagree'); pg.click('[data-act=save]'); pg.wait_for_timeout(400)
     a = idb(pg, 'settings')['auto']
     check('P5 회의 거르기 저장', a.get('officeTrend') is True and a.get('officeAgree') == 3)
+    a = idb(pg, 'settings')['auto']
+    check('P5b 추세 눌림 쉬기·본전 칸(기본 끔)', pg.query_selector('#f-pwk') is not None and pg.query_selector('#f-pbe') is not None and not a.get('pullWeekend') and not a.get('pullBe'))
+    pg.goto(URL + '#backtest'); pg.wait_for_timeout(400)
+    pg.click('[data-act=btoffice]'); wait_done(pg)
+    rows = pg.query_selector_all('.bt-cmp tbody tr')
+    pi = [i for i, r in enumerate(rows) if '본전 지키기' in r.inner_text()][0]
+    pg.click(f'.bt-cmp tbody tr:nth-child({pi + 1})'); pg.wait_for_timeout(400)
+    pg.click('[data-bapply]'); pg.wait_for_timeout(300)
+    check('P5c 쉬기+본전 줄 확인창 안내', '주말·잔잔할 때 쉬기 · 본전 지키기도 켜요' in txt(pg, '#sheet'))
+    pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
+    a = idb(pg, 'settings')['auto']
+    check('P5d 쉬기+본전 셋 다 켜짐', a.get('rule') == 'trend35' and a.get('pullWeekend') and a.get('pullLowVol') and a.get('pullBe'), json.dumps({k: a.get(k) for k in ['rule', 'pullWeekend', 'pullLowVol', 'pullBe']}))
+    pg.goto(URL + '#auto'); pg.wait_for_timeout(500)
+    check('P5e 오토 설정 화면에 셋 다 체크', pg.is_checked('#f-pwk') and pg.is_checked('#f-plv') and pg.is_checked('#f-pbe'))
     pg.goto(URL + '#backtest'); pg.wait_for_timeout(400)
     pg.click('[data-act=btrun]'); pg.wait_for_timeout(1200)
     check('P6 규칙이 추세 눌림 35면 백테스트 실행 → 회의 진입 백테스트로', '회의 진입 백테스트로' in pg.inner_text('body') or '회의 판정' in txt(pg, '#bt-prog') or '추세 눌림' in txt(pg, '#bt-prog'))

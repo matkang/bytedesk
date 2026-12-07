@@ -34,6 +34,9 @@ export const DEFAULTS = Object.freeze({
     addGapMin: 15,    // 추가 매수 사이 최소 간격(분)
     officeMinConf: 65, // 회의 첫 진입: 확신도가 이만큼은 돼야(낮은 확신 판정은 건너뜀)
     officeRr: 2,       // 회의 진입 익절 거리 = 손절 거리 × 이 배수(2 = 예전 그대로 · 낮추면 익절이 가까워져 자주 익절, 대신 한 번 수익이 작아짐)
+    pullWeekend: false, // 추세 눌림 35: 주말(UTC 토·일)엔 새 진입 쉼(3.6.7~)
+    pullLowVol: false,  // 추세 눌림 35: 15분봉 ATR이 가격의 0.35% 밑(너무 잔잔)이면 쉼(3.6.7~)
+    pullBe: false,      // 추세 눌림 35: 손절 거리만큼 이익이 나면 손절을 진입가(+수수료)로 올림 = 본전 지키기(3.6.7~)
     officeTrend: false, // 회의 첫 진입: 1시간·15분봉 추세가 판정과 같은 방향일 때만(3.6.6~)
     officeAgree: 0,     // 회의 첫 진입: 보고서(기술·체력·이슈·심리) 이만큼 이상 같은 방향일 때만(0 = 안 봄, 3.6.6~)
     officeConfirm: 1,  // 회의 첫 진입: 같은 방향 판정이 연달아 이만큼 나와야(1 = 판정 한 번이면 진입 · 2 이상이면 반짝한 판정 거름)
@@ -112,8 +115,12 @@ export const needsHtf = (cfg) => !['rsibb', 'trend35'].includes(cfg.rule || 'rsi
 export const ruleTf = (cfg) => ((cfg.rule || 'rsibb') === 'trend35' ? '5' : (cfg.tf || '5'));
 // 추세 눌림 35(3.6.6~): b5 = 5분봉, b15·b60 = 닫힌 15분·1시간봉 → { side, strength, price, plan: { sl, tp } } 또는 null
 //   176일 백테스트(5코인): 손익비 1.12 · 승률 41% · 옆걸음·오름·폭락 세 구간 모두 플러스(회의 판정은 옆걸음에서 늘 마이너스)
-export const PULL = { rsi: 35, slAtr: 2, rr: 2 };
-export function pullSignal(b5, b15, b60) {
+export const PULL = { rsi: 35, slAtr: 2, rr: 2, minAtrPct: 0.35, beR: 1, beFee: 0.0012 };
+// 주말(바이비트 시각 UTC 토·일 = 한국 토 오전 9시 ~ 월 오전 9시)
+export const isWeekend = (t) => { const d = new Date(t).getUTCDay(); return d === 0 || d === 6; };
+// opt(3.6.7~, 기본 끔): weekend = 주말엔 쉼 · lowVol = 15분봉 ATR이 가격의 0.35% 밑이면 쉼
+//   백테스트(176일·5코인): 손익비 1.13 → 주말 쉬기 1.27 → 둘 다 1.38(옆걸음·오름·폭락 1.21·1.56·1.35)
+export function pullSignal(b5, b15, b60, opt = {}) {
   if (!b5 || b5.length < 30 || !b15 || b15.length < 60 || !b60 || b60.length < 60) return null;
   const t60 = trendDir(b60);
   const t15 = trendDir(b15);
@@ -126,8 +133,10 @@ export function pullSignal(b5, b15, b60) {
   const A = a[a.length - 1];
   const px = b5[b5.length - 1].c;
   if (!(A > 0) || !(px > 0)) return null;
+  if (opt.weekend && isWeekend(b5[b5.length - 1].t + 300e3)) return null;
+  if (opt.lowVol && (A / px) * 100 < PULL.minAtrPct) return null;
   const dir = side === 'long' ? 1 : -1;
-  return { side, strength: 'strong', price: px, rsi: rv, plan: { slD: (PULL.slAtr * A) / px, sl: px - dir * PULL.slAtr * A, tp: px + dir * PULL.slAtr * A * PULL.rr } };
+  return { side, strength: 'strong', price: px, rsi: rv, atrPct: (A / px) * 100, plan: { slD: (PULL.slAtr * A) / px, sl: px - dir * PULL.slAtr * A, tp: px + dir * PULL.slAtr * A * PULL.rr } };
 }
 
 // 지표 한 번에 계산 — 오토 모드와 백테스트가 같이 씀

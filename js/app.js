@@ -23,7 +23,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.6.6';
+const VERSION = '3.6.7';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1741,7 +1741,11 @@ const RENDER = {
       <section class="card"><div class="card-h"><b>진입 규칙 (지표 신호일 때)</b></div>
         <select id="f-rule">${Object.entries(RULES).map(([k, v]) => `<option value="${k}" ${(a.rule || 'rsibb') === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
         <p class="dim small" id="f-rule-desc">${RULES[a.rule || 'rsibb'].desc}</p>
-        ${num('f-brkn', '돌파 기준 봉 수', a.brkN || 20, 5, 200, 1, '봉')}</section>
+        ${num('f-brkn', '돌파 기준 봉 수', a.brkN || 20, 5, 200, 1, '봉')}
+        <label class="field sw"><span>추세 눌림 35: 주말엔 쉬기(한국 토 9시~월 9시)</span><input type="checkbox" id="f-pwk" ${a.pullWeekend ? 'checked' : ''}></label>
+        <label class="field sw"><span>추세 눌림 35: 너무 잔잔하면 쉬기(15분 ATR < 0.35%)</span><input type="checkbox" id="f-plv" ${a.pullLowVol ? 'checked' : ''}></label>
+        <label class="field sw"><span>추세 눌림 35: 본전 지키기(손절 거리만큼 이익 나면 손절을 진입가로)</span><input type="checkbox" id="f-pbe" ${a.pullBe ? 'checked' : ''}></label>
+        <p class="dim small">진입 규칙이 '추세 눌림 35'일 때만 써요. 176일 백테스트 손익비: 그냥 1.13 → 주말 쉬기 1.27 → 주말+잔잔 쉬기 1.38. 본전 지키기는 승률을 41% → 약 59%로 올려요(한 번 수익은 작아짐).</p></section>
       <section class="card"><div class="card-h"><b>청산 방식</b></div>
         <div class="seg"><button type="button" data-exit="roe" class="${a.exit !== 'atr' ? 'on' : ''}">익절·손절 %</button><button type="button" data-exit="atr" class="${a.exit === 'atr' ? 'on' : ''}">변동성(ATR)</button></div>
         <p class="dim small">익절·손절 % = 아래 '기본'의 익절·손절과 물타기를 써요. 변동성(ATR) = 물타기 없이 진입가 ± ATR 배수에 익절·손절을 걸고, 손절 나면 잔고의 정한 %만 잃도록 수량을 정해요.</p>
@@ -1841,7 +1845,7 @@ const RENDER = {
         S.settings = {
           ...S.settings,
           auto: {
-            ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
+            ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), pullWeekend: $('#f-pwk').checked, pullLowVol: $('#f-plv').checked, pullBe: $('#f-pbe').checked, exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
             maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeRr: Math.round(n('f-orr', 1, 3) * 10) / 10, officeConfirm: Math.round(n('f-ocnt', 1, 4)), officeTrend: $('#f-otrend').checked, officeAgree: $('#f-oagree').checked ? 3 : 0, lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
@@ -2367,7 +2371,7 @@ const SRC_LABEL = { rule: '규칙', office: '회의', manual: '수동' };
 function autoSummary(a, pro = S.settings.pro) {
   const rule = (RULES[a.rule || 'rsibb'] || RULES.rsibb).name;
   const lev = pro.on ? '프로(날씨별 배율)' : `${a.lev}배`;
-  if (a.rule === 'trend35') return `${rule} · ${lev} · 1차 ${a.firstPct}% · 손절 15분봉 ATR×2 · 익절 ×4 · 물타기·추가 매수 없음 · 5분마다 판단${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') === 'both' ? ` · 회의도 같이(확신 ${a.officeMinConf ?? 65}%↑)` : ''}`;
+  if (a.rule === 'trend35') return `${rule} · ${lev} · 1차 ${a.firstPct}% · 손절 15분봉 ATR×2 · 익절 ×4 · 물타기·추가 매수 없음 · 5분마다 판단${a.pullWeekend ? ' · 주말 쉼' : ''}${a.pullLowVol ? ' · 잔잔하면 쉼' : ''}${a.pullBe ? ' · 본전 지키기' : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') === 'both' ? ` · 회의도 같이(확신 ${a.officeMinConf ?? 65}%↑)` : ''}`;
   if (a.exit === 'atr') return `${rule} · ${lev} · 손절 ${a.slAtr} ATR · 익절 ${a.tpAtr} ATR · 1회 위험 ${a.riskPct}% · 물타기 없음`;
   const dcaTxt = a.dca.filter((d) => d.sizePct > 0).map((d) => `${d.stage}차 ${d.sizePct}%`).join('·') || '없음';
   return `${rule} · ${lev} · 1차 ${a.firstPct}% · 익절 ${a.tpPct}% · 손절 ${a.slPct > 0 ? `${a.slPct}%` : '없음'} · 물타기 ${dcaTxt} · 자동 손절 ${a.autoSl ? `${a.slAfterStage}차 뒤` : '끔'}${a.skipWeak ? ' · 약한 신호 제외' : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') !== 'rule' ? ` · 회의 확신 ${a.officeMinConf ?? 65}%↑${(a.officeRr ?? 2) !== 2 ? ` · 회의 익절 ×${a.officeRr}` : ''}${(a.officeConfirm ?? 1) > 1 ? `·${a.officeConfirm}번 연속` : ''}` : ''}`;
@@ -2665,7 +2669,7 @@ async function applyVariant(i) {
   const v = V.runs[i];
   if (v.office) { // 회의 진입 설정만 바꿈(규칙·봉·진입 방식은 그대로)
     const lines = [`'${v.name}' — ${v.desc || ''}`];
-    if (v.pull) lines.push('진입 방식을 "지표 규칙" · 진입 규칙을 "추세 눌림 35"로 바꿔요(회의 진입은 꺼져요 — 백테스트와 같게).' + (v.set.firstPct ? ` 1차 ${v.set.firstPct}% · ${v.set.lev}배로 바꿔요.` : ''));
+    if (v.pull) lines.push('진입 방식을 "지표 규칙" · 진입 규칙을 "추세 눌림 35"로 바꿔요(회의 진입은 꺼져요 — 백테스트와 같게).' + (v.set.firstPct ? ` 1차 ${v.set.firstPct}% · ${v.set.lev}배로 바꿔요.` : '') + (v.set.pullWeekend ? ` 주말·잔잔할 때 쉬기${v.set.pullBe ? ' · 본전 지키기' : ''}도 켜요.` : ''));
     else {
       lines.push('오토 설정의 회의 진입 값만 바꿔요(진입 방식·봉·규칙은 그대로).');
       if ((S.settings.auto.source || 'rule') === 'rule') lines.push('지금 진입 방식이 "지표 규칙"이라 회의 진입을 켜야 쓰여요.');

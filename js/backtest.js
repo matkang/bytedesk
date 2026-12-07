@@ -264,6 +264,11 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
 
       // 봉 종가: 회의 포지션 = 회의 추가 매수(같은 방향 판정이 연달아 · 확신도 충분 · 간격 · 목표 60% 전 · BTC 흐름) → 새 판정 손절·목표로 다시
       if (p && p.src === 'office') {
+        // 본전 지키기(추세 눌림): 이 봉까지 손절 거리만큼 유리하게 갔으면 다음 봉부터 손절 = 진입가 + 수수료
+        if (office.be && !p.be) {
+          const dir = p.side === 'long' ? 1 : -1;
+          if (dir * ((dir > 0 ? b.h : b.l) - p.first) >= office.be * p.slD0) { p.be = true; p.sl = p.first * (1 + dir * 0.0012); }
+        }
         const v = office.v[sym] ? office.v[sym][i] : undefined;
         // 추가 진입 속도 조절(프로): BTC 흐름이 이 포지션과 같은 방향이면 간격 절반
         const fast = office.addSpeed && v && v.mkt === (p.side === 'long' ? 'up' : 'down');
@@ -320,7 +325,8 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
         if (v !== undefined) {
           // 회의 거르기(3.6.6): 1시간·15분 추세가 같은 방향일 때만 · 보고서 N개 이상 같은 방향일 때만
           const dirT = v && (v.side === 'long' ? 'up' : 'down');
-          if (!v || v.conf < office.minConf || (office.trend && v.tr !== dirT) || (office.agree && (v.agree || 0) < office.agree)) delete ovote[sym];
+          if (!v || v.conf < office.minConf || (office.trend && v.tr !== dirT) || (office.agree && (v.agree || 0) < office.agree)
+            || (office.weekend && v.wk) || (office.minAtr && (v.atrPct || 0) < office.minAtr)) delete ovote[sym]; // 추세 눌림: 주말·잔잔하면 쉼
           else {
             const n = ovote[sym] && ovote[sym].side === v.side ? ovote[sym].n + 1 : 1;
             ovote[sym] = { side: v.side, n };
@@ -334,7 +340,7 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
                 const fee = qty * b.c * FEE;
                 fees += fee; balance -= fee;
                 const dir = v.side === 'long' ? 1 : -1;
-                pos[sym] = { src: 'office', adds: 0, lastAddI: i, vote: 0, conf: v.conf, regime: D.P.regime ? D.P.regime[i] : null, side: v.side, size: qty, avg: b.c, first: b.c, lev, stage: 1, openT: b.t + ms, realized: -fee, fee, fund: 0, maxMargin: (qty * b.c) / lev,
+                pos[sym] = { slD0: b.c * v.slD, be: false, src: 'office', adds: 0, lastAddI: i, vote: 0, conf: v.conf, regime: D.P.regime ? D.P.regime[i] : null, side: v.side, size: qty, avg: b.c, first: b.c, lev, stage: 1, openT: b.t + ms, realized: -fee, fee, fund: 0, maxMargin: (qty * b.c) / lev,
                   sl: b.c * (1 - dir * v.slD), tp: b.c * (1 + dir * v.slD * office.rr) };
                 delete ovote[sym];
               }

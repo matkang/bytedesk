@@ -2,7 +2,7 @@
 //   오토가 회의를 여는 때(회의 주기)마다 그때까지 닫힌 봉만 써서 판정 → 코인별로 5분봉 자리마다 { side, conf, slD, mkt } 또는 null
 //   과거 자료가 없는 것: 뉴스(프로 '뉴스 반영')는 빼고 판정. OI·롱숏 비율은 1시간 기록, 공포·탐욕은 하루 기록으로.
 import { meeting } from './analysis.js';
-import { marketTrend, officeAgree, trendDir, pullSignal, PULL } from './strategy.js';
+import { marketTrend, officeAgree, trendDir, pullSignal, PULL, isWeekend } from './strategy.js';
 
 const M5 = 300e3;
 
@@ -105,7 +105,8 @@ export async function pullVerdicts(raw, { from = 0, btc15 = null, onProg = () =>
       const bt = B15 ? (sym === 'BTCUSDT' ? b15 : upto(B15, 900e3, T, 200, pb)) : null; // 앞에서부터 이어 찾기(매 봉)
       const sig = pullSignal(d.k5.slice(i - 299, i + 1), b15, upto(d.k60, 3600e3, T, 200, p60));
       if (!sig) { arr[i] = null; continue; }
-      arr[i] = { side: sig.side, conf: 99, slD: sig.plan.slD, mkt: bt ? marketTrend(bt) : null };
+      const wk = isWeekend(T);
+      arr[i] = { side: sig.side, conf: 99, slD: sig.plan.slD, mkt: bt ? marketTrend(bt) : null, wk, atrPct: sig.atrPct };
       if (pause && i % 3000 === 0) { onProg(i / d.k5.length); await pause(); }
     }
     out[sym] = arr;
@@ -133,16 +134,20 @@ export function officeVariants(a) {
 // '추세 눌림 35'(회의 대신 진입 규칙) — 지금 1차·배율 + 작게 2가지
 export function pullRows(a) {
   const d = `회의 대신 진입 규칙 '추세 눌림 35': 1시간·15분 추세가 같은 방향인데 5분 RSI가 ${PULL.rsi} 밑(내림이면 ${100 - PULL.rsi} 위)으로 눌리면 추세 방향 · 손절 15분 ATR×${PULL.slAtr} · 익절 = 손절 거리×${PULL.rr} · 추가 매수 없음`;
-  const base = { rule: 'trend35', source: 'rule' };
+  const base = { rule: 'trend35', source: 'rule', pullWeekend: false, pullLowVol: false, pullBe: false };
+  const plus = { ...base, pullWeekend: true, pullLowVol: true };
   const rows = [{ name: '📈 추세 눌림 35', set: { ...base }, desc: `${d} · 1차·배율은 지금 설정` }];
   if (!(a.firstPct === 10 && a.lev === 10)) rows.push({ name: '📈 추세 눌림 35 · 1차 10% · 10배', set: { ...base, firstPct: 10, lev: 10 }, desc: `${d} · 1차 10% · 10배(낙폭 작게)` });
   if (!(a.firstPct === 5 && a.lev === 20)) rows.push({ name: '📈 추세 눌림 35 · 1차 5% · 20배', set: { ...base, firstPct: 5, lev: 20 }, desc: `${d} · 1차 5% · 20배(낙폭 작게)` });
+  rows.push({ name: '📈 추세 눌림 35+ 주말·잔잔 쉬기 · 10% · 10배', set: { ...plus, firstPct: 10, lev: 10 }, desc: `${d} · 주말(한국 토 9시~월 9시)과 너무 잔잔할 때(15분 ATR < 가격의 ${PULL.minAtrPct}%)는 쉼 · 1차 10% · 10배` });
+  rows.push({ name: '📈 추세 눌림 35+ 쉬기 + 본전 지키기 · 10% · 10배', set: { ...plus, pullBe: true, firstPct: 10, lev: 10 }, desc: `${d} · 주말·잔잔할 때 쉼 + 손절 거리만큼 이익이 나면 손절을 진입가로(승률↑) · 1차 10% · 10배` });
   return rows.map((v) => ({ ...v, pull: true, cfg: { ...a, ...v.set } }));
 }
 
 // 오토 설정 → simulate의 office 옵션(추세 눌림 줄은 회의 거르기·추가 매수 없이 손절 거리×2 익절)
 export function officeOpt(cfg, pro, v, pull = false) {
-  if (pull) return { v, minConf: 0, confirm: 1, rr: PULL.rr, btcAlign: cfg.btcAlign !== false, strict: !!(pro && pro.btcStrict), trend: false, agree: 0, addMax: 0, addGap: 3, addMinConf: 100, addConfirm: 9, addSpeed: false };
+  if (pull) return { v, minConf: 0, confirm: 1, rr: PULL.rr, btcAlign: cfg.btcAlign !== false, strict: !!(pro && pro.btcStrict), trend: false, agree: 0, addMax: 0, addGap: 3, addMinConf: 100, addConfirm: 9, addSpeed: false,
+    weekend: !!cfg.pullWeekend, minAtr: cfg.pullLowVol ? PULL.minAtrPct : 0, be: cfg.pullBe ? PULL.beR : 0 };
   return {
     v, minConf: cfg.officeMinConf ?? 65, confirm: Math.max(1, cfg.officeConfirm ?? 1), rr: Number(cfg.officeRr) || 2,
     btcAlign: cfg.btcAlign !== false, strict: !!(pro && pro.btcStrict), trend: !!cfg.officeTrend, agree: Number(cfg.officeAgree) || 0,
