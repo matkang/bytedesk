@@ -273,6 +273,17 @@ export async function releaseBrake() {
   return true;
 }
 
+// 일시정지(형이 직접 켬/끔): 새 포지션만 안 들어감 — 열린 포지션의 추가 진입·익절·손절·거미줄 채우기는 그대로.
+// 끄기 전까지 계속(시간 제한 없음). 오토를 새로 켜면 풀린 채로 시작
+export const held = () => !!(S.run && S.run.on && S.run.hold);
+export async function setHold(on) {
+  if (!S.run || !S.run.on || !!S.run.hold === !!on) return false;
+  S.run.hold = !!on;
+  await saveRun();
+  log('info', null, on ? '오토 일시정지 — 새 진입만 멈춰요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요' : '오토 일시정지 풀림 — 지금부터 새 진입을 다시 해요');
+  return true;
+}
+
 // 5분봉이 닫힐 때 app.js가 부른다
 export function onBarClose(sym, barT) {
   if (!active || !S.run || !S.run.on || !S.run.symbols.includes(sym)) return;
@@ -355,6 +366,7 @@ async function step(sym, due = ['rule', 'office']) {
   await rollDay();
   if (timeUp() || S.run.count + ownN() >= S.run.maxTrades) return;
   if (paused()) return; // 손실 브레이크 중 — 새 진입만 쉼
+  if (held()) return; // 일시정지 중 — 새 진입만 쉼(추가 진입·익절·손절 관리는 위에서 계속)
   S.run.seen = S.run.seen || {};
   if ((cfg.source || 'rule') === 'both') { await stepBoth(sym, due, an, cfg); return; }
   if (S.run.seen[sym] === an.t) return;
@@ -592,6 +604,7 @@ function multiBlocked(sym, tag) {
   return true;
 }
 async function oneAtATime(sym, tag, fn) {
+  if (held() || paused()) return; // 회의를 여는 사이에 일시정지·브레이크가 걸렸으면 새 진입 안 함
   if (multiBlocked(sym, tag)) return;
   opening = sym;
   try { await fn(); } finally { if (opening === sym) opening = null; }

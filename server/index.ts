@@ -415,9 +415,11 @@ async function actHandler(req: Request) {
     const syms = [...new Set(ops.filter((o) => o.op === 'paper' && o.args && o.args.symbol).map((o) => o.args.symbol))] as string[];
     const results: unknown[] = [];
     const set: Record<string, unknown> = {};
+    let holdOut: { changed: boolean; hold: boolean } | null = null; // 일시정지(runHold) 결과
     const MM = await mods(); // 이 명령 처리하는 동안은 같은 앱 코드
     await withUser(uid, async (S, vals) => {
       results.length = 0;
+      holdOut = null;
       if (syms.length) await fillTickers(syms, MM);
       for (const o of ops) {
         if (o.op === 'paper') {
@@ -435,6 +437,15 @@ async function actHandler(req: Request) {
           // 끄기는 지금 서버 상태에서 on만 끔(그사이 서버가 바꾼 매매 기록은 살림), 새로 켜기는 통째로
           if (v && cur && v.startedAt === cur.startedAt && v.on === false) cur.on = false;
           else S.run = v;
+        } else if (o.op === 'runHold') {
+          // 일시정지: 서버에 있는 오토 기록에서 hold 칸만 바꿈(열린 포지션·횟수 등은 그대로) — 같은 오토(startedAt)일 때만
+          const cur = S.run;
+          if (cur && cur.on && cur.startedAt === o.startedAt) {
+            const was = !!cur.hold;
+            cur.hold = !!o.hold;
+            if (was !== cur.hold) await MM.state.log('info', null, cur.hold ? '오토 일시정지 — 새 진입만 멈춰요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요' : '오토 일시정지 풀림 — 지금부터 새 진입을 다시 해요');
+            holdOut = { changed: was !== cur.hold, hold: cur.hold };
+          }
         } else if (o.op === 'meets') {
           for (const [sym, m] of Object.entries(o.value || {}) as [string, any][]) {
             const c = S.meets[sym];
@@ -448,11 +459,14 @@ async function actHandler(req: Request) {
       }
     }, () => set, MM);
     try { await syncPaperTrades(uid, MM.paper.state(), (x: any) => MM.state.srcOf(x)); } catch { /* 다음 처리 때 */ }
+    if (holdOut && holdOut.changed) {
+      try { const n = await getNotify(uid); const r = MM.state.S.run; if (n && n.tg_token && n.tg_chat) await tgSend(n, `${holdOut.hold ? '⏸' : '▶'} ${r && r.env === 'live' ? '[실전] ' : '[모의] '}${holdOut.hold ? '오토 일시정지 — 새 진입만 멈춰요(열린 포지션의 추가 진입·익절·손절 관리는 계속)' : '오토 일시정지 풀림 — 새 진입을 다시 해요'}`); } catch { /* 알림 실패는 무시 */ }
+    }
     if (ops.some((o) => o.op === 'run')) {
       try { const n = await getNotify(uid); if (n && n.tg_token && n.tg_chat) await runAlert(uid, n, MM.state.S.run, MM.state.S.logs || [], MM.state.S.settings, MM.strategy.short); } catch { /* 알림 실패는 무시 */ }
     }
     const kv = await loadKv(uid);
-    return json({ ok: true, results, kv, ...tgOut });
+    return json({ ok: true, results, kv, ...tgOut, ...(ops.some((o) => o.op === 'runHold') ? { hold: holdOut } : {}) });
   } catch (e) {
     return json({ error: String((e as Error).message || e), code: (e as any).code }, 400);
   }

@@ -191,6 +191,7 @@ export async function processLive(uid: string, M: any, makeCtx: (S: any, M: any)
     const fr = fv('run');
     if (fr && after.run && fr.startedAt !== after.run.startedAt) delete after.run; // 그사이 새로 켰으면 그쪽이 맞음
     else if (fr && after.run && fr.on === false) after.run.on = false; // 그사이 끄라고 했으면 끔
+    if (fr && after.run && fr.startedAt === after.run.startedAt) after.run.hold = !!fr.hold; // 그사이 바뀐 일시정지는 그쪽 그대로
     before = fresh;
   }
   // 진입·종료 알림은 오토가 주문한 바로 그 처리에서(다음 1분을 기다리지 않음)
@@ -349,7 +350,7 @@ export async function tgCommands(uid: string, M: any, extra: { admin?: () => Pro
       const paper = kv.paper ? kv.paper.value as any : null;
       const row = await getLiveKey(uid);
       const lp = kv.livepos ? Object.keys(kv.livepos.value || {}) : [];
-      await tgSend(n, `📋 오토 ${run && run.on ? `켜짐(${run.env === 'live' ? '실전' : '모의'}${run.runner === 'server' || run.env !== 'live' ? '·서버' : '·기기'})` : '꺼짐'}\n[모의] 잔고 ${fmtN(paper ? paper.balance : 0)} USDT · 포지션 ${paper ? Object.keys(paper.pos || {}).length : 0}개\n[실전] 서버 ${row ? (row.enabled ? '맡김' : '멈춤') : '안 맡김'}${row && row.enabled ? ` · 포지션 ${lp.length}개(${lp.map((s) => M.strategy.short(s)).join('·') || '-'})` : ''}`);
+      await tgSend(n, `📋 오토 ${run && run.on ? `켜짐(${run.env === 'live' ? '실전' : '모의'}${run.runner === 'server' || run.env !== 'live' ? '·서버' : '·기기'})${run.hold ? ' · ⏸ 일시정지(새 진입만 멈춤)' : ''}` : '꺼짐'}\n[모의] 잔고 ${fmtN(paper ? paper.balance : 0)} USDT · 포지션 ${paper ? Object.keys(paper.pos || {}).length : 0}개\n[실전] 서버 ${row ? (row.enabled ? '맡김' : '멈춤') : '안 맡김'}${row && row.enabled ? ` · 포지션 ${lp.length}개(${lp.map((s) => M.strategy.short(s)).join('·') || '-'})` : ''}`);
     } else if (cmd === '/admin' && extra.admin) {
       let t = '';
       try { t = await extra.admin(); } catch (e) { t = `관리자 보고를 못 만들었어요: ${String((e as Error).message || e)}`; }

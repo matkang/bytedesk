@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.5.1';
+const VERSION = '3.6.0';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -591,7 +591,7 @@ function renderAutoBar() {
     const leftTxt = r.until > 0 ? `${Math.floor(left / 3600e3)}:${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, '0')} 남음` : '끄기 전까지 계속';
     const open = Object.keys(r.trades || {}).length;
     const who = r.runner === 'server' || (!live && cloud.enabled()) ? '☁서버' : r.device && r.device !== DEVICE_ID ? (r.deviceName || '다른 기기') : '이 기기';
-    html = `<i class="ab-dot"></i><span class="ab-t">오토 실행 중 · ${runForTxt(r)} · ${live ? '실전' : '모의'} · ${who} · 오늘 ${r.day === engine.kstDay() ? r.count + open : open}/${r.maxTrades}회 · ${leftTxt}</span>`;
+    html = `<i class="ab-dot"></i><span class="ab-t">${r.hold ? '⏸ 일시정지 · ' : ''}오토 실행 중 · ${runForTxt(r)} · ${live ? '실전' : '모의'} · ${who} · 오늘 ${r.day === engine.kstDay() ? r.count + open : open}/${r.maxTrades}회 · ${leftTxt}</span>`;
   }
   if (html === autobarHtml && el.hidden === !html) return;
   autobarHtml = html;
@@ -874,6 +874,7 @@ function renderBal() {
       <div class="${cls}"><small>전체 손익률</small><b id="bcpct">${t.n ? `${signed(t.pct, 2)}%` : '-'}</b></div>
     </div>
     <div class="bc-foot">${t.n ? `열린 포지션 ${t.n}개 · 모든 코인 합계 · 손익률은 증거금 대비` : '열린 포지션 없음'}</div>
+    ${t.n ? `<button type="button" class="btn danger bc-closeall" data-act="closeall" id="closeall">모든 포지션 한 번에 닫기 (${t.n}개)</button>` : ''}
   </div>`;
 }
 
@@ -1123,6 +1124,8 @@ function renderAuto() {
       <p class="dim">${runForTxt(S.run)} 실행 중 · 오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + ownN}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${ownN}${trades.length > ownN ? ` · 이어받음 ${trades.length - ownN}` : ''}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
       ${S.run.pauseUntil && S.run.pauseUntil > Date.now() ? `<p class="warn" id="brake-on">⏸ 손실 브레이크 — 한국 시간 ${new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16)}까지 새 진입을 쉬어요(열린 포지션 관리는 계속)</p>
       <button type="button" class="btn ghost" data-act="brakeoff" id="brake-off">손실 브레이크 풀기</button>` : ''}
+      ${S.run.hold ? `<p class="warn" id="hold-on">⏸ 일시정지 중 — 새 포지션은 안 들어가요. 열린 포지션의 추가 진입·익절·손절 관리는 계속해요</p>
+      <button type="button" class="btn" data-act="holdoff" id="hold-off">▶ 일시정지 풀기(새 진입 다시)</button>` : `<button type="button" class="btn ghost" data-act="holdon" id="hold-btn">⏸ 일시정지(새 진입만 멈춤)</button>`}
       <p class="dim">${autoSummary(a)}</p>
       ${a.btcAlign !== false && engine.marketNow() !== undefined ? `<p class="dim small">BTC 흐름(15분봉): ${engine.marketNow() === 'up' ? '오름 → 롱만 들어가요' : engine.marketNow() === 'down' ? '내림 → 숏만 들어가요' : '애매함 → 양쪽 다 봐요'}</p>` : ''}
       ${trades.length ? `<p>${trades.map(([s, t]) => `${short(s)} ${t.side === 'long' ? '롱' : '숏'} ${t.adopted ? '이어받음' : `${entryNo(t)}차`}${t.web && t.web.n > 1 ? ` · 거미줄 ${t.web.done}/${t.web.n}칸` : ''}`).join(' · ')}</p>` : '<p class="dim">신호 기다리는 중</p>'}
@@ -1229,6 +1232,27 @@ async function onTradeClick(e) {
       }
       break;
     }
+    case 'closeall': {
+      // 모든 포지션 한 번에 닫기: 열린 포지션을 시장가로 하나씩 전부 닫음(한 코인이 실패해도 나머지는 계속)
+      const ps = [...S.positions];
+      if (!ps.length) { toast('닫을 포지션이 없어요'); break; }
+      const autoOn = S.run && S.run.on && (S.run.env || 'paper') === S.mode;
+      const lines = ps.map((p) => { const lp = livePnl(p); return `${short(p.symbol)} ${p.side === 'long' ? '롱' : '숏'} ${p.lev}배 · 손익 ${usd(lp.upl, true)}`; });
+      if (!(await confirmSheet(`모든 포지션 닫기 (${ps.length}개)`, [
+        ...lines,
+        `시장가로 바로 전부 닫아요${S.mode === 'live' ? ' — 실전(실제 돈)이에요' : ''}.`,
+        ...(autoOn ? [S.run.hold ? '오토는 일시정지 중이라 새로 들어가지 않아요.' : '오토는 계속 켜져 있어서 새 신호가 오면 다시 들어가요 — 쉬게 하려면 오토 카드의 "⏸ 일시정지"를 누르세요.'] : []),
+      ], '전부 닫기', true))) break;
+      guard(async () => {
+        const bad = [];
+        for (const p of ps) {
+          cw.markSelf(p.symbol);
+          try { await act.closeManual({ sym: p.symbol, pct: 100 }); } catch (err) { bad.push(`${short(p.symbol)}: ${bybit.explain(err)}`); }
+        }
+        if (bad.length) throw new Error(`${ps.length - bad.length}개 닫음 · 못 닫은 것 ${bad.length}개 — ${bad.join(' / ')}`);
+      }, `포지션 ${ps.length}개를 모두 닫았어요`);
+      break;
+    }
     case 'slr': guard(() => act.setSlPct({ sym: ui.sym, slPct: v }), v ? '손절을 걸었어요' : '손절을 없앴어요'); break;
     case 'sl': {
       const raw = $('#slin').value.replace(/,/g, '').trim();
@@ -1266,6 +1290,15 @@ async function onTradeClick(e) {
       break;
     }
     case 'autostop': await engine.stop(); sfx.play('powerDown'); renderAuto(); break;
+    case 'holdon':
+    case 'holdoff': {
+      const on = b.dataset.act === 'holdon';
+      if (on && !(await confirmSheet('오토를 일시정지할까요?', ['새 포지션만 안 들어가요.', '이미 열린 포지션은 그대로 — 추가 진입·익절·손절 관리는 계속해요.', '풀기 전까지 계속 쉬어요(오토 실행 시간은 그대로 흘러요).'], '일시정지'))) break;
+      try {
+        if (await setHold(on)) toast(on ? '일시정지 — 새 진입만 멈췄어요' : '일시정지를 풀었어요 — 새 진입을 다시 해요');
+      } catch (err) { toast(bybit.explain(err), true); }
+      renderAuto(); break;
+    }
     case 'brakeoff': {
       if (!(await confirmSheet('손실 브레이크를 풀까요?', ['쉬는 시간이 끝나기 전에 바로 새 진입을 다시 해요.', '연달아 손실이 난 뒤라 조심하세요 — 연속 손실 수는 0부터 다시 세요.', S.run && S.run.env === 'live' ? '실전 오토 — 실제 돈으로 다시 진입해요.' : '모의 투자 오토예요.'], '브레이크 풀기', true))) break;
       if (await engine.releaseBrake()) toast('손실 브레이크를 풀었어요 — 새 진입을 다시 해요');
@@ -2582,6 +2615,16 @@ async function tgClick(e) {
 function applyRole() {
   paper.setRemote(cloud.enabled() ? cloud.paperCall : null);
   engine.setActive(cloud.enabled() ? S.mode === 'live' : sync.isLeader());
+}
+// 일시정지 켜기/끄기: 서버가 돌리는 오토면 서버에 '일시정지 칸만' 바꾸라고 보냄(오토 기록 전체를 덮어쓰지 않게 — 열린 포지션 정보 그대로)
+async function setHold(on) {
+  if (!S.run || !S.run.on) return false;
+  if (cloud.enabled() && ((S.run.env || 'paper') === 'paper' || S.run.runner === 'server')) {
+    const j = await cloud.act([{ op: 'runHold', startedAt: S.run.startedAt, hold: !!on }]);
+    if (!j || !j.hold) throw new Error('오토가 바뀌었어요 — 화면을 다시 확인해 주세요');
+    return j.hold.changed;
+  }
+  return engine.setHold(on);
 }
 const serverRuns = () => cloud.enabled() && (S.mode === 'paper' || !!(S.run && S.run.on && S.run.runner === 'server'));
 function beatText() {

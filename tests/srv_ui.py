@@ -25,6 +25,13 @@ def handle(route):
             if o['op'] == 'liveKeyDel': SV['livesrv'] = {'on': False, 'at': now}
             if o['op'] == 'run': SV['kv']['run'] = o['value']
             if o['op'] == 'tgStatus': out['tg'] = {'on': False}
+            if o['op'] == 'runHold':  # 서버: 같은 오토면 hold 칸만 바꿈
+                r = SV['kv'].get('run') or {}
+                if r.get('on') and r.get('startedAt') == o['startedAt']:
+                    was = bool(r.get('hold')); r['hold'] = bool(o['hold']); SV['rev'] = SV.get('rev', 1) + 1
+                    out['hold'] = {'changed': was != r['hold'], 'hold': r['hold']}
+                    out['kv'] = {'run': {'value': r, 'rev': SV['rev']}}
+                else: out['hold'] = None
         return ok(out)
     return ok({})
 with sync_playwright() as pw:
@@ -58,6 +65,15 @@ with sync_playwright() as pw:
     check('R7 오토 카드: 서버가 판단', '24시간 서버가 1분마다' in txt(pg, '#autocard'))
     ab = txt(pg, '#autobar')
     check('R8 맨 위 "오토 모드 실행 중 · 실전 · ☁ 서버"', '오토 실행 중' in ab and '실전' in ab and '서버' in ab and pg.get_attribute('#autobar', 'class') == 'live', ab)
+    # 일시정지: 서버가 돌리는 오토면 hold 칸만 바꾸는 명령(runHold)을 보냄 — 오토 기록 전체(run)를 다시 보내지 않음
+    nrun = len([o for o in SV['acts'] if o['op'] == 'run'])
+    pg.click('#hold-btn'); pg.wait_for_timeout(300); confirm(pg); pg.wait_for_timeout(1500)
+    hs = [o for o in SV['acts'] if o['op'] == 'runHold']
+    check('R8b 일시정지 → 서버에 runHold(같은 오토 startedAt)만 보냄', hs and hs[-1]['hold'] is True and hs[-1]['startedAt'] == (SV['kv'].get('run') or {}).get('startedAt') and len([o for o in SV['acts'] if o['op'] == 'run']) == nrun, json.dumps(hs[-1:]))
+    check('R8c 서버 값이 기기에 반영 · 카드에 일시정지 표시', (idb(pg, 'run') or {}).get('hold') is True and pg.query_selector('#hold-on') is not None)
+    pg.click('#hold-off'); pg.wait_for_timeout(1500)
+    hs = [o for o in SV['acts'] if o['op'] == 'runHold']
+    check('R8d 풀기도 runHold로 · 표시 사라짐', hs[-1]['hold'] is False and not (idb(pg, 'run') or {}).get('hold') and pg.query_selector('#hold-on') is None and len([o for o in SV['acts'] if o['op'] == 'run']) == nrun)
     pg.click('[data-mode=office]'); pg.wait_for_timeout(800)
     check('R9 사무실 화면에서도 맨 위 표시', pg.is_visible('#autobar'))
     pg.click('#autobar'); pg.wait_for_timeout(800)
