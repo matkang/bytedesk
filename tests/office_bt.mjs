@@ -271,6 +271,16 @@ export const VARIANTS = {
   '거미줄10칸span0.3': { web: { n: 10, span: 0.3 } },
   '거미줄+폭풍30': { storm: 30, web: { n: 10, span: 0.5 } },
   '추가매수+속도조절': { adds: true, addSpeed: true },
+  // ── 3.6.6 조합 찾기: 회의 판정 + 거르기 여러 개 ──
+  'C1 추가+BTC뚜렷+a3': { adds: true, filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') && x.agree >= 3 },
+  'C2 추가+BTC뚜렷+h1': { adds: true, filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') && x.h1 === (s === 'long' ? 'up' : 'down') },
+  'C3 추가+BTC뚜렷+a3+h1': { adds: true, filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') && x.agree >= 3 && x.h1 === (s === 'long' ? 'up' : 'down') },
+  'C4 추가+a3+h1+걱정≤1': { adds: true, filter: (x, s) => x.agree >= 3 && x.worries <= 1 && x.h1 === (s === 'long' ? 'up' : 'down') },
+  'C5 추가+BTC뚜렷+추세일치': { adds: true, filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') && x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') },
+  'C6 회의∩눌림35': { filter: (x, s) => x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') && (s === 'long' ? x.rsi < 35 : x.rsi > 65) },
+  'C7 추가+BTC뚜렷+a3+걱정≤1': { adds: true, filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') && x.agree >= 3 && x.worries <= 1 },
+  'C8 추가+BTC뚜렷+추세일치+a3': { adds: true, filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') && x.agree >= 3 && x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') },
+  'C9 회의∩눌림40+BTC뚜렷': { filter: (x, s) => x.mkt === (s === 'long' ? 'up' : 'down') && x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') && (s === 'long' ? x.rsi < 40 : x.rsi > 60) },
   '추세눌림+1h손절': { sl60: 1.5, side: (x) => (x.h1s === 'up' && x.t15 === 'up' && x.rsi < 40 ? 'long' : x.h1s === 'down' && x.t15 === 'down' && x.rsi > 60 ? 'short' : null) },
   '회의추세+1h손절': { sl60: 1.5, filter: (x, s) => x.h1s === (s === 'long' ? 'up' : 'down') && x.t15 === (s === 'long' ? 'up' : 'down') },
 };

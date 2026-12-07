@@ -34,6 +34,8 @@ export const DEFAULTS = Object.freeze({
     addGapMin: 15,    // 추가 매수 사이 최소 간격(분)
     officeMinConf: 65, // 회의 첫 진입: 확신도가 이만큼은 돼야(낮은 확신 판정은 건너뜀)
     officeRr: 2,       // 회의 진입 익절 거리 = 손절 거리 × 이 배수(2 = 예전 그대로 · 낮추면 익절이 가까워져 자주 익절, 대신 한 번 수익이 작아짐)
+    officeTrend: false, // 회의 첫 진입: 1시간·15분봉 추세가 판정과 같은 방향일 때만(3.6.6~)
+    officeAgree: 0,     // 회의 첫 진입: 보고서(기술·체력·이슈·심리) 이만큼 이상 같은 방향일 때만(0 = 안 봄, 3.6.6~)
     officeConfirm: 1,  // 회의 첫 진입: 같은 방향 판정이 연달아 이만큼 나와야(1 = 판정 한 번이면 진입 · 2 이상이면 반짝한 판정 거름)
     lossStreak: 3,    // 손실 브레이크: 오토가 연달아 이만큼 손실이면 새 진입을 쉼(0 = 안 씀)
     lossPauseH: 2,    // 쉬는 시간(시간)
@@ -103,8 +105,30 @@ export const RULES = {
   rsibb_htf: { name: 'RSI+밴드 + 1시간 추세', desc: '위와 같은데 1시간봉 큰 흐름(EMA200) 방향일 때만' },
   breakout: { name: '돌파 추세 추종', desc: '최근 N봉 최고가를 넘으면 롱, 최저가를 깨면 숏 — 1시간봉 큰 흐름 방향만' },
   pullback: { name: '추세 눌림목', desc: '1시간봉 큰 흐름이 위면 RSI가 40 밑에서 올라올 때 롱(아래면 60 위에서 내려올 때 숏)' },
+  trend35: { name: '추세 눌림 35', desc: '1시간봉·15분봉 추세가 같은 방향인데 5분봉 RSI가 35 밑(내림 추세면 65 위)으로 눌리면 추세 방향으로 · 손절 15분봉 ATR×2 · 익절 ×4(손절 거리의 2배) · 물타기·추가 매수 없음 · 봉 설정과 상관없이 5분마다 판단' },
 };
-export const needsHtf = (cfg) => (cfg.rule || 'rsibb') !== 'rsibb';
+export const needsHtf = (cfg) => !['rsibb', 'trend35'].includes(cfg.rule || 'rsibb');
+// '추세 눌림 35'는 봉 설정과 상관없이 5분봉으로 판단
+export const ruleTf = (cfg) => ((cfg.rule || 'rsibb') === 'trend35' ? '5' : (cfg.tf || '5'));
+// 추세 눌림 35(3.6.6~): b5 = 5분봉, b15·b60 = 닫힌 15분·1시간봉 → { side, strength, price, plan: { sl, tp } } 또는 null
+//   176일 백테스트(5코인): 손익비 1.12 · 승률 41% · 옆걸음·오름·폭락 세 구간 모두 플러스(회의 판정은 옆걸음에서 늘 마이너스)
+export const PULL = { rsi: 35, slAtr: 2, rr: 2 };
+export function pullSignal(b5, b15, b60) {
+  if (!b5 || b5.length < 30 || !b15 || b15.length < 60 || !b60 || b60.length < 60) return null;
+  const t60 = trendDir(b60);
+  const t15 = trendDir(b15);
+  if (!t60 || t60 !== t15) return null;
+  const r = rsi(b5.map((b) => b.c), 14);
+  const rv = r[r.length - 1];
+  const side = t60 === 'up' && rv < PULL.rsi ? 'long' : t60 === 'down' && rv > 100 - PULL.rsi ? 'short' : null;
+  if (!side) return null;
+  const a = atr(b15, 14);
+  const A = a[a.length - 1];
+  const px = b5[b5.length - 1].c;
+  if (!(A > 0) || !(px > 0)) return null;
+  const dir = side === 'long' ? 1 : -1;
+  return { side, strength: 'strong', price: px, rsi: rv, plan: { slD: (PULL.slAtr * A) / px, sl: px - dir * PULL.slAtr * A, tp: px + dir * PULL.slAtr * A * PULL.rr } };
+}
 
 // 지표 한 번에 계산 — 오토 모드와 백테스트가 같이 씀
 export function indicators(bars) {
@@ -149,6 +173,23 @@ export function ruleSignal(bars, I, i, cfg, htf = null) {
 
 // 1시간봉(닫힌 봉) → 큰 흐름
 // 시장(BTC) 흐름: 15분봉 EMA20·EMA50 — 뚜렷이 오르면 'up', 내리면 'down', 애매하면 null(둘 다 허용)
+// 추세 방향(회의 거르기 '추세 같은 방향만'): EMA20 > EMA50 이고 EMA20이 3봉 전보다 오르면 'up', 반대면 'down', 아니면 null
+export function trendDir(bars) {
+  if (!bars || bars.length < 60) return null;
+  const c = bars.map((b) => b.c);
+  const e20 = ema(c, 20);
+  const e50 = ema(c, 50);
+  const i = c.length - 1;
+  if (e20[i] > e50[i] && e20[i] > e20[i - 3]) return 'up';
+  if (e20[i] < e50[i] && e20[i] < e20[i - 3]) return 'down';
+  return null;
+}
+// 회의 판정과 같은 방향인 보고서 수(기술·시장 체력·이슈·심리 4개 중)
+export function officeAgree(m) {
+  if (!m || !m.steps || m.final === 'flat') return 0;
+  const tag = m.final === 'long' ? 'LONG' : 'SHORT';
+  return m.steps.filter((x) => ['tech', 'fund', 'issue', 'mood'].includes(x.id) && x.tag === tag).length;
+}
 export function marketTrend(bars) {
   if (!bars || bars.length < 60) return null;
   const c = bars.map((b) => b.c);

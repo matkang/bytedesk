@@ -1,6 +1,6 @@
 // 회의 진입 백테스트(backtest.simulate office 옵션) 단위 시험 — node obt_unit.mjs
 import * as bt from '../js/backtest.js';
-import { officeOpt, officeVariants, officeEvery, downloadSeries, officeGrid, pickBest } from '../js/officebt.js';
+import { officeOpt, officeVariants, officeEvery, downloadSeries, officeGrid, pickBest, pullRows } from '../js/officebt.js';
 import { DEFAULTS } from '../js/strategy.js';
 
 let n = 0, ok = 0;
@@ -69,10 +69,26 @@ const ser = await downloadSeries(async () => pages[k++] || [], 2, 10);
 check('U19 기록 거꾸로 이어 받기', JSON.stringify(ser.map((x) => x.t)) === '[2,3,4,5,6]', JSON.stringify(ser));
 const g = officeGrid({ ...cfg, addMax: 2 });
 check('U20 회의 설정 찾기 72가지 · 겹치지 않음 · 추가 매수는 지금 값', g.length === 72 && new Set(g.map((x) => x.name)).size === 72 && g.some((x) => x.set.addMax === 2) && g.every((x) => x.cfg.lev === cfg.lev));
-const fake = [[5, 30], [9, 40], [1, 80], [7, 35], [3, 20], [2, 10], [8, 30], [6, 30], [4, 30], [0, 20]].map(([ret, rate], i) => ({ name: `s${i}`, r: { ret, rate } }));
+const fake = [[5, 30], [9, 40], [1, 80], [7, 35], [3, 20], [2, 10], [8, 30], [6, 30], [4, 30], [0, 20], [99, 99, 5]].map(([pf, rate, nn], i) => ({ name: `s${i}`, r: { ret: -99, pf: pf / 5, rate, n: nn ?? 50 } }));
 const pb = pickBest(fake, 3);
-check('U21 수익률 위 3개 + 승률 1등', pb.map((x) => x.name).join() === 's1,s6,s3,s2', pb.map((x) => x.name).join());
+check('U21 손익비 위 3개 + 승률 1등(거래 20번 미만은 뺌)', pb.map((x) => x.name).join() === 's1,s6,s3,s2', pb.map((x) => x.name).join());
 // 실제처럼: 판정 몇 개로 72가지 다 돌아감
 const gr = officeGrid(cfg).map((x) => ({ ...x, r: run(bars({ 20: { h: 102.5 } }), V({ 10: L(70), 11: L(70) }), x.cfg) }));
-check('U22 72가지 다 계산(확신 75%↑는 진입 없음)', gr.every((x) => x.set.officeMinConf === 75 ? x.r.n === 0 : x.r.n === 1));
+check('U22 72가지 다 계산(확신 75%↑ · 추세 거르기는 진입 없음)', gr.every((x) => (x.set.officeMinConf === 75 || x.set.officeTrend) ? x.r.n === 0 : x.r.n === 1));
+// 회의 거르기(3.6.6)
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70, { tr: 'up', agree: 2 }) }), { ...cfg, officeTrend: true });
+check('U23 추세 같은 방향만: 추세 오름이면 롱 진입', r.n === 1);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70, { tr: null, agree: 4 }) }), { ...cfg, officeTrend: true });
+check('U24 추세 애매하면 진입 안 함', r.n === 0);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70, { tr: 'up', agree: 2 }) }), { ...cfg, officeAgree: 3 });
+check('U25 보고서 3개↑만: 2개면 진입 안 함', r.n === 0);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70, { agree: 3 }) }), { ...cfg, officeAgree: 3 });
+check('U26 3개면 진입', r.n === 1);
+// 추세 눌림 35 줄
+const pr = pullRows({ ...cfg, firstPct: 20, lev: 20 });
+check('U27 추세 눌림 35 줄 3개(지금·10%10배·5%20배) · 규칙만으로 바꿈', pr.length === 3 && pr.every((x) => x.pull && x.set.rule === 'trend35' && x.set.source === 'rule') && pr[1].set.firstPct === 10);
+const po = officeOpt(cfg, pro, {}, true);
+check('U28 추세 눌림은 회의 거르기·추가 매수 없이 익절 ×2', po.minConf === 0 && po.addMax === 0 && po.rr === 2 && !po.trend && !po.agree);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: { side: 'long', conf: 99, slD: 0.01, mkt: null } }), { ...cfg, officeMinConf: 80, officeTrend: true });
+check('U29 officeOpt(pull)로 돌리면 회의 기준 상관없이 진입', bt.simulate({ ETHUSDT: { bars: bars({ 20: { h: 102.5 } }), fund: [], P: bt.prepare(bars(), '5'), inst } }, cfg, pro, { tf: '5', from: T0, office: officeOpt({ ...cfg, officeMinConf: 80 }, pro, { ETHUSDT: V({ 10: { side: 'long', conf: 99, slD: 0.01, mkt: null } }) }, true) }).n === 1 && r.n === 0);
 console.log(`총 ${n}개 중 통과 ${ok}개`);

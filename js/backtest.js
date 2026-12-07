@@ -318,7 +318,9 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
         // 새 진입(회의): 확신도 기준 · 같은 방향 판정 연달아 · BTC 흐름 → 판정 손절 거리 그대로, 익절 = 손절 거리 × 익절 거리(officeRr)
         const v = office.v[sym] ? office.v[sym][i] : undefined;
         if (v !== undefined) {
-          if (!v || v.conf < office.minConf) delete ovote[sym];
+          // 회의 거르기(3.6.6): 1시간·15분 추세가 같은 방향일 때만 · 보고서 N개 이상 같은 방향일 때만
+          const dirT = v && (v.side === 'long' ? 'up' : 'down');
+          if (!v || v.conf < office.minConf || (office.trend && v.tr !== dirT) || (office.agree && (v.agree || 0) < office.agree)) delete ovote[sym];
           else {
             const n = ovote[sym] && ovote[sym].side === v.side ? ovote[sym].n + 1 : 1;
             ovote[sym] = { side: v.side, n };

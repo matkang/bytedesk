@@ -23,7 +23,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.6.5';
+const VERSION = '3.6.6';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1761,6 +1761,9 @@ const RENDER = {
         <p class="dim small">오토의 회의 진입 익절을 손절 거리의 몇 배에 걸지예요. 2 = 예전 그대로. 낮추면 익절이 가까워져 더 자주 익절하지만 한 번 수익이 작아져요. 백테스트(176일·20배·추가 매수 포함): 2배 승률 32% · 손익비 0.97 / 1.5배 40% · 0.90 / 1.2배 45% · 0.89 / 1배 51% · 0.86.</p>
         ${num('f-oconf', '회의 진입 확신도', a.officeMinConf ?? 65, 50, 95, 5, '% 이상')}
         ${num('f-ocnt', '회의 같은 방향 판정 연속', a.officeConfirm ?? 1, 1, 4, 1, '번 나오면 진입')}
+        <label class="field sw"><span>회의 진입: 1시간·15분 추세가 같은 방향일 때만</span><input type="checkbox" id="f-otrend" ${a.officeTrend ? 'checked' : ''}></label>
+        <label class="field sw"><span>회의 진입: 보고서 3개 이상 같은 방향일 때만</span><input type="checkbox" id="f-oagree" ${(a.officeAgree || 0) >= 3 ? 'checked' : ''}></label>
+        <p class="dim small">회의 첫 진입을 한 번 더 거르는 거예요(기본 끔). 회의 진입 백테스트의 '회의 설정 찾기'로 켤지 미리 비교해 볼 수 있어요.</p>
         ${num('f-addconf', '추가 매수 확신도(회의)', a.addMinConf ?? 75, 50, 100, 1, '% 이상')}
         ${num('f-addcnt', '같은 방향 판정 연속', a.addConfirm ?? 2, 1, 5, 1, '번 나오면')}
         <p class="dim small">오토 포지션이 있을 때 한 번 더 확인하고 넣어요: 회의는 확신도가 충분한 같은 방향 판정이 연달아 나와야, 규칙은 강한 신호만. 가격이 불리하게 많이 움직였거나 이미 목표의 60% 넘게 간 포지션엔 안 넣어요. 넣으면 1차와 같은 금액만큼 더 넣고 익절·손절을 다시 걸어요. 0회 = 안 함.</p>
@@ -1839,7 +1842,7 @@ const RENDER = {
           ...S.settings,
           auto: {
             ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
-            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeRr: Math.round(n('f-orr', 1, 3) * 10) / 10, officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
+            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeRr: Math.round(n('f-orr', 1, 3) * 10) / 10, officeConfirm: Math.round(n('f-ocnt', 1, 4)), officeTrend: $('#f-otrend').checked, officeAgree: $('#f-oagree').checked ? 3 : 0, lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
           },
@@ -2362,8 +2365,9 @@ const TF_NAME = { 5: '5분봉', 15: '15분봉', 60: '1시간봉' };
 const SRC_LABEL = { rule: '규칙', office: '회의', manual: '수동' };
 // 오토 설정 한 줄 요약
 function autoSummary(a, pro = S.settings.pro) {
-  const rule = RULES[a.rule || 'rsibb'].name;
+  const rule = (RULES[a.rule || 'rsibb'] || RULES.rsibb).name;
   const lev = pro.on ? '프로(날씨별 배율)' : `${a.lev}배`;
+  if (a.rule === 'trend35') return `${rule} · ${lev} · 1차 ${a.firstPct}% · 손절 15분봉 ATR×2 · 익절 ×4 · 물타기·추가 매수 없음 · 5분마다 판단${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') === 'both' ? ` · 회의도 같이(확신 ${a.officeMinConf ?? 65}%↑)` : ''}`;
   if (a.exit === 'atr') return `${rule} · ${lev} · 손절 ${a.slAtr} ATR · 익절 ${a.tpAtr} ATR · 1회 위험 ${a.riskPct}% · 물타기 없음`;
   const dcaTxt = a.dca.filter((d) => d.sizePct > 0).map((d) => `${d.stage}차 ${d.sizePct}%`).join('·') || '없음';
   return `${rule} · ${lev} · 1차 ${a.firstPct}% · 익절 ${a.tpPct}% · 손절 ${a.slPct > 0 ? `${a.slPct}%` : '없음'} · 물타기 ${dcaTxt} · 자동 손절 ${a.autoSl ? `${a.slAfterStage}차 뒤` : '끔'}${a.skipWeak ? ' · 약한 신호 제외' : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') !== 'rule' ? ` · 회의 확신 ${a.officeMinConf ?? 65}%↑${(a.officeRr ?? 2) !== 2 ? ` · 회의 익절 ×${a.officeRr}` : ''}${(a.officeConfirm ?? 1) > 1 ? `·${a.officeConfirm}번 연속` : ''}` : ''}`;
@@ -2371,7 +2375,7 @@ function autoSummary(a, pro = S.settings.pro) {
 // 회의 진입 설정 한 줄 요약(회의 진입 백테스트)
 function officeSummary(a, pro = S.settings.pro) {
   const add = Number.isFinite(a.addMax) ? a.addMax : 3;
-  return `회의 진입 · ${pro.on ? '프로(날씨별 배율)' : `${a.lev}배`} · 1차 ${a.firstPct}% · 확신도 ${a.officeMinConf ?? 65}%↑${(a.officeConfirm ?? 1) > 1 ? ` · ${a.officeConfirm}번 연속` : ''} · 익절 = 손절 거리×${a.officeRr ?? 2} · 추가 매수 ${add > 0 ? `최대 ${add}번(확신도 ${a.addMinConf ?? 75}%↑ ${a.addConfirm ?? 2}번 연속 · ${a.addGapMin ?? 15}분 간격)` : '끔'}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${pro.btcStrict ? ' · BTC 뚜렷할 때만' : ''}`;
+  return `회의 진입 · ${pro.on ? '프로(날씨별 배율)' : `${a.lev}배`} · 1차 ${a.firstPct}% · 확신도 ${a.officeMinConf ?? 65}%↑${(a.officeConfirm ?? 1) > 1 ? ` · ${a.officeConfirm}번 연속` : ''} · 익절 = 손절 거리×${a.officeRr ?? 2} · 추가 매수 ${add > 0 ? `최대 ${add}번(확신도 ${a.addMinConf ?? 75}%↑ ${a.addConfirm ?? 2}번 연속 · ${a.addGapMin ?? 15}분 간격)` : '끔'}${a.officeTrend ? ' · 추세 같은 방향만' : ''}${a.officeAgree ? ` · 보고서 ${a.officeAgree}개↑` : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${pro.btcStrict ? ' · BTC 뚜렷할 때만' : ''}`;
 }
 // 큰 수익률은 짧게(+12,345% → +12,345%, 소수점 없음)
 const pctBig = (v) => `${signed(v, Math.abs(v) >= 1000 ? 0 : 1)}%`;
@@ -2430,6 +2434,7 @@ async function btFetchFine(keys, tf, fine, label) {
 
 async function runBacktest(mode) {
   const B = btUi;
+  if (mode !== 'rules' && S.settings.auto.rule === 'trend35') { toast('추세 눌림 35는 5분·15분·1시간봉을 같이 봐서 "회의 진입 백테스트"로 돌려요'); await runOfficeBacktest(); return; }
   B.busy = true; B.view = null; RENDER.backtest();
   try {
     const data = {};
@@ -2524,6 +2529,8 @@ async function runOfficeBacktest(search = false) {
     const t0 = Date.now();
     const v = await obt.officeVerdicts(raw, base, { from: fromT, btc15, fng, pause: tick0,
       onProg: (f) => { const el = (Date.now() - t0) / 1000; btProg(`회의 판정 다시 여는 중 ${Math.round(f * 100)}%${f > 0.05 ? ` · 남은 시간 약 ${Math.max(1, Math.round((el / f - el) / 60 * 10) / 10)}분` : ''}`); } });
+    btProg('추세 눌림 35 신호 찾는 중…'); await tick0();
+    const vp = await obt.pullVerdicts(raw, { from: fromT, btc15, pause: tick0 });
     let list = obt.officeVariants(base);
     const runs = [];
     const fine = await btFine(Object.keys(data), '5');
@@ -2535,11 +2542,11 @@ async function runOfficeBacktest(search = false) {
         if (i % 4 === 0) { btProg(`회의 설정 찾는 중 ${i + 1}/${grid.length}`); await tick0(); }
         quick.push({ ...x, r: bt.simulate(data, x.cfg, pro, { start: B.start, tf: '5', fine, from: fromT, office: obt.officeOpt(x.cfg, pro, v) }) });
       }
-      list = [list[0], ...obt.pickBest(quick)];
+      list = [list[0], ...obt.pickBest(quick), ...list.filter((x) => x.pull)]; // 맨 아래에 회의 대신 '추세 눌림 35'도 같이
     }
     for (const [i, x] of list.entries()) {
       btProg(`시뮬레이션 ${i + 1}/${list.length} — ${x.name}`); await tick0();
-      const opt = { start: B.start, tf: '5', fine, from: fromT, office: obt.officeOpt(x.cfg, pro, v) };
+      const opt = { start: B.start, tf: '5', fine, from: fromT, office: obt.officeOpt(x.cfg, pro, x.pull ? vp : v, !!x.pull) };
       let r = bt.simulate(data, x.cfg, pro, opt);
       for (let pass = 0; pass < 6 && r.ambig.length; pass += 1) {
         await btFetchFine(r.ambig, '5', fine, `${x.name} · `);
@@ -2572,10 +2579,11 @@ function renderBtOut() {
     const best = V.runs.reduce((bi, x, i) => (x.r.ret > V.runs[bi].r.ret ? i : bi), 0);
     const bestRate = V.runs.reduce((bi, x, i) => (x.r.rate > V.runs[bi].r.rate ? i : bi), 0);
     html += `<section class="card"><div class="card-h"><b>설정 비교</b><span class="dim">줄을 누르면 자세히</span></div>
-      <table class="bt-cmp"><thead><tr><th>설정</th><th>수익률</th><th>승률</th><th>낙폭</th><th>거래</th><th>청산</th></tr></thead><tbody>
-      ${V.runs.map((x, i) => `<tr data-bv="${i}" class="${i === V.pick ? 'sel' : ''}"><td>${i === best ? '🏆 ' : ''}${V.office && i === bestRate ? '🎯 ' : ''}${esc(x.name)}<small class="bt-half">앞 <i class="${x.r.halves[0].ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.halves[0].ret)}</i> · 뒤 <i class="${x.r.halves[1].ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.halves[1].ret)}</i>${x.r.halves[0].ret > 0 && x.r.halves[1].ret > 0 ? ' ✅' : ''}</small></td><td class="${x.r.ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.ret)}</td><td>${x.r.rate.toFixed(0)}%</td><td class="down">-${(x.r.mdd * 100).toFixed(0)}%</td><td>${x.r.n}</td><td>${x.r.liqs}</td></tr>`).join('')}
+      <table class="bt-cmp"><thead><tr><th>설정</th><th>수익률</th><th>승률</th>${V.office ? '<th>손익비</th>' : ''}<th>낙폭</th><th>거래</th><th>청산</th></tr></thead><tbody>
+      ${V.runs.map((x, i) => `<tr data-bv="${i}" class="${i === V.pick ? 'sel' : ''}"><td>${i === best ? '🏆 ' : ''}${V.office && i === bestRate ? '🎯 ' : ''}${esc(x.name)}<small class="bt-half">앞 <i class="${x.r.halves[0].ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.halves[0].ret)}</i> · 뒤 <i class="${x.r.halves[1].ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.halves[1].ret)}</i>${x.r.halves[0].ret > 0 && x.r.halves[1].ret > 0 ? ' ✅' : ''}</small></td><td class="${x.r.ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.ret)}</td><td>${x.r.rate.toFixed(0)}%</td>${V.office ? `<td class="${x.r.pf >= 1 ? 'up' : 'down'}">${Number.isFinite(x.r.pf) ? x.r.pf.toFixed(2) : '∞'}</td>` : ''}<td class="down">-${(x.r.mdd * 100).toFixed(0)}%</td><td>${x.r.n}</td><td>${x.r.liqs}</td></tr>`).join('')}
       </tbody></table>
-      ${V.office ? `<p class="dim small">🏆 = 수익률 1등 · 🎯 = 승률 1등${V.search ? ' · 72가지 중 수익률 좋은 8개 + 승률 1등(맨 위는 지금 설정)' : ''}. 회의 판정은 같고 진입·청산 기준만 바꿔 본 거예요.</p>` : ''}
+      ${V.office ? `<p class="dim small">🏆 = 수익률 1등 · 🎯 = 승률 1등 · 손익비 = 총이익÷총손실(1 넘어야 버는 설정)${V.search ? ' · 72가지 중 손익비 좋은 8개 + 승률 1등(맨 위는 지금 설정, 거래 20번 미만은 뺌)' : ''}. 잔고가 바닥나면 수익률은 다 -99%로 같아지니 손익비를 같이 보세요.</p>
+      <p class="dim small">📈 추세 눌림 35 = 회의 대신 쓰는 진입 규칙이에요. 회의 판정은 옆걸음 장에서 늘 잃어서, 과거 176일 세 구간(옆걸음·오름·폭락) 모두 플러스였던 규칙을 같이 비교해요.</p>` : ''}
       <p class="dim small">앞·뒤 = 기간을 반으로 나눈 앞 절반·뒤 절반 수익률. ✅ = 두 구간 다 플러스(운이 아닐 가능성이 큼).</p>
       <p class="dim small">낙폭 = 최대 낙폭, 가장 높았던 자산에서 가장 많이 떨어졌던 폭. 수익률이 비슷하면 낙폭이 작은 쪽이 더 안전해요.</p></section>`;
   }
@@ -2618,7 +2626,7 @@ function renderBtOut() {
     <section class="card"><div class="card-h"><b>월별 수익률</b></div>
       ${r.monthly.map((m) => `<div class="bt-mon"><span>${m.k}</span><i><em class="${m.ret >= 0 ? 'pos' : 'neg'}" data-w="${Math.max(2, (Math.abs(m.ret) / maxM) * 100).toFixed(0)}"></em></i><b class="${m.ret >= 0 ? 'up' : 'down'}">${signed(m.ret, 1)}%</b></div>`).join('')}
     </section>
-    ${x.office ? (x.name !== '지금 설정' ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">이 회의 설정을 오토 모드에 쓰기</button>` : '') : x.name !== '지금 설정' || V.tf !== curTf ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">이 설정을 오토 모드에 쓰기${V.tf !== curTf ? ` (${TF_NAME[V.tf]}으로)` : ''}</button>` : ''}
+    ${x.office ? (x.name !== '지금 설정' ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">${x.pull ? '추세 눌림 35를 오토 모드에 쓰기' : '이 회의 설정을 오토 모드에 쓰기'}</button>` : '') : x.name !== '지금 설정' || V.tf !== curTf ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">이 설정을 오토 모드에 쓰기${V.tf !== curTf ? ` (${TF_NAME[V.tf]}으로)` : ''}</button>` : ''}
     <details class="card"><summary><b>거래 목록 (최근 100개)</b></summary>
       <div class="bt-list">${r.trades.slice(-100).reverse().map((t) => `<div><span>${new Date(t.openT).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><span>${short(t.sym)} ${t.side === 'long' ? '롱' : '숏'} ${t.src === 'office' ? `회의${t.adds ? `+${t.adds}` : ''}` : `${t.stage}차`}</span><span>${t.reason}</span><b class="${t.pnl >= 0 ? 'up' : 'down'}">${signed(t.pnl)} (${signed(t.roe, 0)}%)</b></div>`).join('')}</div>
     </details>`;
@@ -2656,11 +2664,15 @@ async function applyVariant(i) {
   const V = btUi.view;
   const v = V.runs[i];
   if (v.office) { // 회의 진입 설정만 바꿈(규칙·봉·진입 방식은 그대로)
-    const lines = [`'${v.name}' — ${v.desc || ''}`, '오토 설정의 회의 진입 값만 바꿔요(진입 방식·봉·규칙은 그대로).'];
-    if ((S.settings.auto.source || 'rule') === 'rule') lines.push('지금 진입 방식이 "지표 규칙"이라 회의 진입을 켜야 쓰여요.');
+    const lines = [`'${v.name}' — ${v.desc || ''}`];
+    if (v.pull) lines.push('진입 방식을 "지표 규칙" · 진입 규칙을 "추세 눌림 35"로 바꿔요(회의 진입은 꺼져요 — 백테스트와 같게).' + (v.set.firstPct ? ` 1차 ${v.set.firstPct}% · ${v.set.lev}배로 바꿔요.` : ''));
+    else {
+      lines.push('오토 설정의 회의 진입 값만 바꿔요(진입 방식·봉·규칙은 그대로).');
+      if ((S.settings.auto.source || 'rule') === 'rule') lines.push('지금 진입 방식이 "지표 규칙"이라 회의 진입을 켜야 쓰여요.');
+    }
     if (S.run && S.run.on) lines.push('오토 모드가 켜져 있으면 다음 판단부터 적용돼요. 이미 열린 포지션은 그대로예요.');
     lines.push('과거에 좋았다고 앞으로도 좋다는 보장은 없어요.');
-    if (!(await confirmSheet('이 회의 설정 쓰기', lines, '적용'))) return;
+    if (!(await confirmSheet(v.pull ? '추세 눌림 35 쓰기' : '이 회의 설정 쓰기', lines, '적용'))) return;
     S.settings = { ...S.settings, auto: { ...S.settings.auto, ...v.set } };
     await saveSettings();
     toast('오토 회의 설정을 바꿨어요');
