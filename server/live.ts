@@ -1,7 +1,7 @@
 // @ts-nocheck — 앱 JS 모듈을 그대로 쓰는 서버라 타입 검사는 끔
 // 실전 24시간: 형이 맡긴 실전 키로 서버가 1분마다 실전 오토를 돌리고, 실전 진입·종료를 텔레그램으로 알림.
 // 안전장치: 5개 코인만 · 레버리지 상한(앱 strategy.LIMITS) · 한 번 증거금 잔고의 50%까지 · 하루 손실 한도(설정 5~50%)면 멈춤 · 텔레그램 /stop
-import { rest, loadKv, saveKv, prime, snapshot, getNotify, putNotify, tgSend, putTrades, fillTickers, sealServer, openServer } from './core.ts';
+import { rest, loadKv, saveKv, prime, snapshot, getNotify, putNotify, tgSend, tgCall, putTrades, fillTickers, sealServer, openServer } from './core.ts';
 
 export const ALLOWED = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'];
 export const MAX_LEV = 25;
@@ -337,10 +337,45 @@ export async function dailySummary(uid: string, n: any, st: any, run: any, M: an
   return true;
 }
 
+// 텔레그램 명령어 목록: /help 답장 + 명령어가 바뀔 때마다 한 번 먼저 보냄(notify.sent의 'menu|버전') + 봇 메뉴(/ 버튼)에도 등록
+export const MENU_V = '3.6.1'; // 명령어를 더하거나 바꾸면 이 값을 올림 → 모든 사람에게 새 목록을 한 번 보냄
+export function menuText(admin: boolean) {
+  return ['📋 Coin Desk 텔레그램 명령어',
+    '/pause (또는 /일시정지) — 오토 일시정지: 새 포지션만 안 들어가요. 열린 포지션의 추가 진입·익절·손절은 계속',
+    '/resume (또는 /재개) — 일시정지 풀기',
+    '/stop — 오토를 멈추고 서버의 실전 키 사용 중지(앱의 실전 바이비트 연결에서 다시 켜기)',
+    '/status — 지금 상태(오토·잔고·포지션)',
+    '/help — 이 명령어 목록 다시 보기',
+    ...(admin ? ['/admin — 관리자 보고(가입자·자리·서버 처리 시간)'] : []),
+    '',
+    '서버가 1분마다 확인해서 답장이 1분쯤 늦을 수 있어요. 입력칸의 메뉴(/) 버튼으로도 고를 수 있어요.'].join('\n');
+}
+export async function tgMenu(uid: string, n: any, admin: boolean, force = false) {
+  if (!n || !n.tg_token || !n.tg_chat) return false;
+  const key = `menu|${MENU_V}`;
+  const sent: string[] = Array.isArray(n.sent) ? n.sent : [];
+  if (!force && sent.includes(key)) return false;
+  await putNotify(uid, { sent: [...sent.filter((x) => !x.startsWith('menu|')), key].slice(-200) });
+  n.sent = [...sent.filter((x) => !x.startsWith('menu|')), key];
+  try {
+    await tgCall(n.tg_token, 'setMyCommands', { commands: [
+      { command: 'pause', description: '오토 일시정지(새 진입만 멈춤)' },
+      { command: 'resume', description: '일시정지 풀기' },
+      { command: 'stop', description: '오토 멈춤 + 서버 실전 키 사용 중지' },
+      { command: 'status', description: '지금 상태' },
+      { command: 'help', description: '명령어 목록' },
+      ...(admin ? [{ command: 'admin', description: '관리자 보고' }] : []),
+    ] });
+  } catch { /* 메뉴 등록 실패해도 목록 메시지는 보냄 */ }
+  await tgSend(n, menuText(admin));
+  return true;
+}
+
 // 텔레그램 명령: /pause·/resume(일시정지 켬/끔) · /stop(오토 멈춤 + 서버 실전 키 쓰기 중지) · /status · /help
 export async function tgCommands(uid: string, M: any, extra: { admin?: () => Promise<string> } = {}) {
   const n = await getNotify(uid);
   if (!n || !n.tg_token || !n.tg_chat) return;
+  try { await tgMenu(uid, n, !!extra.admin); } catch { /* 다음 분에 */ }
   const first = n.tg_offset === null || n.tg_offset === undefined;
   let ups: any[] = [];
   try {
@@ -380,7 +415,7 @@ export async function tgCommands(uid: string, M: any, extra: { admin?: () => Pro
       try { t = await extra.admin(); } catch (e) { t = `관리자 보고를 못 만들었어요: ${String((e as Error).message || e)}`; }
       await tgSend(n, t);
     } else if (cmd === '/help' || cmd === '/start') {
-      await tgSend(n, `명령: /pause — 오토 일시정지(새 진입만 멈춤) · /resume — 일시정지 풀기 · /stop — 오토를 멈추고 서버의 실전 키 사용 중지 · /status — 지금 상태${extra.admin ? ' · /admin — 관리자 보고(가입자·자리·서버 처리 시간)' : ''}`);
+      await tgSend(n, menuText(!!extra.admin));
     }
   }
 }

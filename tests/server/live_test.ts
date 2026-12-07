@@ -12,6 +12,7 @@ const LOCALS = [C_A, C_B, C_C, BROKEN];
 let PIN = C_A;
 const TG: string[] = [];
 let tgUpdates: any[] = [];
+const TGCMD: string[][] = [];
 const BB = { equity: 1000, pos: [] as any[], orders: [] as any[], tpsl: [] as any[], lev: [] as any[], closed: [] as any[], authFail: false, expiredAt: null as string | null };
 const realFetch = globalThis.fetch;
 const J = (v: any, st = 200) => new Response(v === null ? '' : JSON.stringify(v), { status: st, headers: { 'content-type': 'application/json' } });
@@ -64,6 +65,7 @@ globalThis.fetch = async (input: any, init: any = {}) => {
   if (url.host === 'news.google.com') { NEWS_HITS += 1; if (NEWS_FAIL) return new Response('no', { status: 503 }); return new Response(NEWS_XML, { headers: { 'content-type': 'application/rss+xml' } }); }
   if (url.host === 'api.telegram.org') {
     if (url.pathname.endsWith('/sendMessage')) { TG.push(body.text); return J({ ok: true, result: {} }); }
+    if (url.pathname.endsWith('/setMyCommands')) { TGCMD.push(body.commands.map((c: any) => c.command)); return J({ ok: true, result: true }); }
     if (url.pathname.endsWith('/getUpdates')) { const off = body.offset; const r = off === -1 ? tgUpdates.slice(-1) : tgUpdates.filter((u) => u.update_id >= off); return J({ ok: true, result: r }); }
     return J({ ok: true, result: { username: 'testbot' } });
   }
@@ -247,6 +249,23 @@ ok('L19d /resume → hold 끔 · 오토 그대로 · 답장', rh.hold === false 
 tgUpdates = [{ update_id: 23, message: { chat: { id: 99 }, text: '/일시정지' } }, { update_id: 24, message: { chat: { id: 99 }, text: '/재개' } }, { update_id: 25, message: { chat: { id: 99 }, text: '/help' } }]; TG.length = 0;
 await live.tgCommands(UID, M);
 ok('L19e 한글 /일시정지 · /재개도 됨 · /help에 /pause·/resume 안내', TG[0].startsWith('⏸') && TG[1].startsWith('▶') && kv('run').hold === false && TG[2].includes('/pause') && TG[2].includes('/resume'), JSON.stringify(TG));
+// 명령어 목록: 새 버전이면 한 번 먼저 보냄 + 봇 메뉴 등록 · 두 번째엔 안 보냄 · /help는 같은 목록 · 관리자만 /admin
+{
+  DB.notify.push({ user_id: 'mn', tg_token: 'tok', tg_chat: 'chat', sent: ['open|x'], tg_offset: 40 });
+  tgUpdates = []; TG.length = 0; TGCMD.length = 0;
+  await live.tgCommands('mn', M);
+  const nm = DB.notify.find((r: any) => r.user_id === 'mn');
+  ok('M1 명령어 목록을 한 번 보냄(모든 명령어) + 봇 메뉴 등록 · 다른 알림 기록은 그대로', TG.length === 1 && ['/pause', '/일시정지', '/resume', '/재개', '/stop', '/status', '/help'].every((c) => TG[0].includes(c)) && !TG[0].includes('/admin') && TGCMD.length === 1 && TGCMD[0].join(',') === 'pause,resume,stop,status,help' && nm.sent.includes(`menu|${live.MENU_V}`) && nm.sent.includes('open|x'), JSON.stringify([TG, TGCMD, nm.sent]));
+  TG.length = 0;
+  await live.tgCommands('mn', M);
+  ok('M2 두 번째 처리 땐 다시 안 보냄', TG.length === 0, JSON.stringify(TG));
+  tgUpdates = [{ update_id: 41, message: { chat: { id: 'chat' }, text: '/help' } }];
+  await live.tgCommands('mn', M, { admin: async () => 'adm' });
+  ok('M3 /help = 같은 명령어 목록 · 관리자는 /admin도', TG.length === 1 && TG[0].startsWith('📋 Coin Desk 텔레그램 명령어') && TG[0].includes('/admin') && TG[0].includes('/pause'), JSON.stringify(TG));
+  DB.notify.find((r: any) => r.user_id === 'mn').sent = ['menu|0.0.0']; TG.length = 0; tgUpdates = [];
+  await live.tgCommands('mn', M, { admin: async () => 'adm' });
+  ok('M4 명령어 버전이 바뀌면 새 목록 다시 한 번(관리자 메뉴에 admin)', TG.length === 1 && TGCMD[TGCMD.length - 1].includes('admin') && DB.notify.find((r: any) => r.user_id === 'mn').sent.join() === `menu|${live.MENU_V}`, JSON.stringify([TG, DB.notify.find((r: any) => r.user_id === 'mn').sent]));
+}
 setKv('run', { on: false, startedAt: 777, until: 0, maxTrades: 10, symbols: ['BTCUSDT'], count: 0, env: 'live', runner: 'server', trades: {} });
 // ⑦-1 키 만료 미리 알림 · 키가 계속 거절되면 서버 실전 멈춤 · /admin
 await live.setLiveEnabled(UID, true);

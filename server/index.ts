@@ -2,7 +2,7 @@
 // Coin Desk 서버 — /bd/tick(1분마다, 크론) · /bd/watch(15초마다) · /bd/act(앱 명령, 로그인 필요) · /bd/health
 // 로그인은 Supabase Auth(Google · 예전 이메일 계정). 가입 순서로 앞의 N명(자리)만 서버를 씀 — core.ts seats()
 import { rest, secret, mods, modsErr, verBackup, loadCommit, withUser, fillTickers, json, cors, saveKv, loadKv, KEYS, userFromJwt, adminDeleteUser, seats, seated, hasSeat, forgetSeats, putSecret, tickHealth, code, getNotify, putNotify, tgCall, tgSend, syncPaperTrades, putTrades, brakeAlert, news } from './core.ts';
-import { processLive, watchLive, liveClient, tgCommands, dailySummary, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, setKv, MAX_LEV } from './live.ts';
+import { processLive, watchLive, liveClient, tgCommands, tgMenu, dailySummary, putLiveKey, delLiveKey, setLiveEnabled, getLiveKey, markLive, stopRun, setKv, MAX_LEV } from './live.ts';
 // 1분마다(pg_cron → pg_net) 불림: 모의 포지션 익절·손절·청산 감시 + 오토 모드 판단. 폰·패드가 꺼져 있어도 돈다.
 
 
@@ -342,6 +342,7 @@ async function actHandler(req: Request) {
         if (!msg) throw new Error(`텔레그램에서 @${me.username} 봇에게 아무 말이나 먼저 보내고 다시 눌러주세요`);
         await putNotify(uid, { tg_token: token, tg_chat: String(msg.message.chat.id), bot: me.username, down_alert_at: null });
         await tgSend({ tg_token: token, tg_chat: String(msg.message.chat.id) }, '✅ Coin Desk 알림이 연결됐어요. 진입·익절·손절·청산, 매일 아침 9시 어제 성적, 서버 이상을 여기로 보내드려요.');
+        try { await tgMenu(uid, await getNotify(uid), uid === (await seats()).owner, true); } catch { /* 다음 1분 처리 때 */ }
         tgOut.tg = { on: true, bot: me.username };
       } else if (o.op === 'tgOff') {
         await putNotify(uid, { tg_token: null, tg_chat: null, bot: null });
