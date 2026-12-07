@@ -94,12 +94,12 @@ with sync_playwright() as pw:
     a = idb(pg, 'settings')['auto']
     import re as _re
     mc = int(_re.search(r'확신 (\d+)', nm).group(1)); rr = float(_re.search(r'익절×([0-9.]+)', nm).group(1))
-    check('F6 1등 설정을 오토에 씀(확신도·익절 거리·BTC)', a.get('officeMinConf') == mc and float(a.get('officeRr')) == rr and a.get('btcAlign') == ('BTC 따라' in nm) and a.get('tf') == '5', json.dumps({k: a.get(k) for k in ['officeMinConf', 'officeConfirm', 'officeRr', 'addMax', 'btcAlign']}))
+    check('F6 1등 설정을 오토에 씀(확신도·익절 거리·회의 거르기)', a.get('officeMinConf') == mc and float(a.get('officeRr')) == rr and a.get('officeTrend') == ('추세' in nm) and a.get('officeAgree') == (3 if '보고서3' in nm else 0) and a.get('tf') == '5', json.dumps({k: a.get(k) for k in ['officeMinConf', 'officeConfirm', 'officeRr', 'addMax', 'officeTrend', 'officeAgree']}) + ' ' + nm)
     # 📈 추세 눌림 35 줄 → 오토에 쓰기(규칙·진입 방식이 바뀜)
     rows = pg.query_selector_all('.bt-cmp tbody tr')
     pi = [i for i, r in enumerate(rows) if '추세 눌림 35 · 1차 10%' in r.inner_text()][0]
     pg.click(f'.bt-cmp tbody tr:nth-child({pi + 1})'); pg.wait_for_timeout(400)
-    check('P1 추세 눌림 35 자세히 · 쓰기 버튼', '추세 눌림 35' in txt(pg, '#bt-detail') and '추세 눌림 35를 오토 모드에 쓰기' in txt(pg, '#bt-detail'))
+    check('P1 추세 눌림 35 자세히 · 쓰기 버튼', '추세 눌림 35' in txt(pg, '#bt-detail') and '추세 눌림 35를 오토 모드에 쓰기' in txt(pg, '#bt-out'))
     pg.click('[data-bapply]'); pg.wait_for_timeout(300)
     check('P2 확인창: 회의 진입은 꺼진다고 안내', '회의 진입은 꺼져요' in txt(pg, '#sheet'))
     pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
