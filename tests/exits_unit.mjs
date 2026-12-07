@@ -65,8 +65,26 @@ msg = '';
 try { await act.setTpPct({ sym: 'BTCUSDT', tpPct: 50 }); } catch (e) { msg = e.message; }
 check('E8 수동: 아직 안 넘은 % 는 그대로 걸림', msg === '', msg);
 msg = '';
+try { await act.setSlPct({ sym: 'BTCUSDT', slPct: 30 }); } catch (e) { msg = e.message; }
+check('E10 수동 손절 % 걸기(평단 100·10배·30% → 97)', msg === '' && Math.abs((await S.client.positions())[0].sl - 97) < 1e-6, msg + ' ' + JSON.stringify((await S.client.positions())[0]));
+S.tickers = { BTCUSDT: { last: 98 } }; // 손실 -20%
+msg = '';
+try { await act.setSlPct({ sym: 'BTCUSDT', slPct: 10 }); } catch (e) { msg = e.message; }
+check('E11 이미 넘은 손실률 → 쉬운 말로 막음', /이미 손실률 -10%를 넘었어요/.test(msg), msg);
+S.tickers = { BTCUSDT: { last: 103 } };
+msg = '';
 try { await act.setSlPrice({ sym: 'BTCUSDT', price: 104 }); } catch (e) { msg = e.message; }
 check('E9 수동: 롱 손절을 지금 가격 위로 → 쉬운 말로 막음', /손절은 지금 가격\(103\)보다 아래로만/.test(msg), msg);
+
+// 회의 진입 익절 거리(auto.officeRr, 3.4.9~)
+const strategy = await import(J + 'strategy.js');
+engine.init({ refresh: async () => {}, officePlan: (m) => (m.final === 'long' ? { px: 100, sl: 98, tp: 104, moved: 0, slPct: 2 } : { px: 100, sl: 102, tp: 96, moved: 0, slPct: 2 }) }, false);
+S.settings = strategy.merge({});
+check('R1 기본값 2 = 판정 그대로', strategy.merge({}).auto.officeRr === 2 && engine.planOf({ final: 'long' }).tp === 104);
+S.settings = strategy.merge({ auto: { officeRr: 1 } });
+check('R2 1배 → 롱 익절이 손절 거리만큼(102)', engine.planOf({ final: 'long' }).tp === 102 && engine.planOf({ final: 'long' }).sl === 98);
+S.settings = strategy.merge({ auto: { officeRr: 1.5 } });
+check('R3 1.5배 → 숏 익절 97', Math.abs(engine.planOf({ final: 'short' }).tp - 97) < 1e-9);
 
 console.log(`\n총 ${total}개 중 통과 ${pass}개`);
 if (pass !== total) process.exit(1);

@@ -78,6 +78,25 @@ export async function setTpPct({ sym, tpPct }) {
   log('tp', sym, tp ? `${short(sym)} 익절 ${tp} (평단 대비 수익 ${tpPct}%)` : `${short(sym)} 익절 없앰`);
 }
 
+// 손절 다시 걸기(증거금 대비 손실 %) — 평단 기준. 이미 그 손실을 넘었으면 바이비트가 거절(10001)해서 미리 막음
+export async function setSlPct({ sym, slPct }) {
+  need();
+  const p = posOf(sym);
+  if (!p) throw new Error('포지션이 없어요');
+  const inst = await S.market.instrument(sym);
+  const sl = slPct ? roundStep(fixedSlPrice(p.avg, p.side, p.lev, slPct), inst.tick) : 0;
+  const px = Number(lastPx(sym)) || Number(p.mark) || 0;
+  if (sl && px > 0) {
+    const long = p.side === 'long';
+    if (long ? Number(sl) >= px : Number(sl) <= px) {
+      const roeNow = ((long ? px - p.avg : p.avg - px) / p.avg) * p.lev * 100;
+      throw new Error(`이미 손실률 -${slPct}%를 넘었어요(지금 약 ${roeNow.toFixed(1)}%). 손절은 지금 가격보다 ${long ? '아래' : '위'}로만 걸 수 있어요 — 바로 끊으려면 '닫기'를 쓰세요`);
+    }
+  }
+  await S.client.setTpSl(sym, { sl });
+  log('sl', sym, sl ? `${short(sym)} 손절 ${sl} (평단 대비 손실 ${slPct}%)` : `${short(sym)} 손절 없앰`);
+}
+
 export async function setSlPrice({ sym, price }) {
   need();
   const inst = await S.market.instrument(sym);

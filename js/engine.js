@@ -7,6 +7,14 @@ import { analyze, entryPlan, tpPrice, autoSlPrice, fixedSlPrice, dcaDue, short, 
 let refreshFn = async () => {};
 let meetingFn = null;
 let barsFn = null;
+// 회의 판정 손절·목표(지금 가격 기준) + 오토 설정 '회의 진입 익절 거리'(auto.officeRr, 손절 거리의 몇 배 · 기본 2 = 판정 그대로)
+export function planOf(m) {
+  const ap = planFn ? planFn(m) : null;
+  if (!ap) return ap;
+  const rr = Number(S.settings.auto.officeRr) || 2;
+  if (rr !== 2) { const dir = m.final === 'long' ? 1 : -1; ap.tp = ap.px + dir * Math.abs(ap.px - ap.sl) * rr; }
+  return ap;
+}
 let planFn = null; // 회의 판정 손절·목표를 지금 가격 기준으로 맞추는 함수 // 15분봉 오토용: 닫힌 봉을 새로 받아오는 함수
 let lockRelease = null;
 let wake = null;
@@ -500,7 +508,7 @@ async function followAdd(sym, pos, t, an, cfg, due) {
   if (!agree) { log('info', sym, `[회의] ${short(sym)} 같은 방향이지만 확신도 ${m.conf}%(추가는 ${cfg.addMinConf ?? 75}% 이상) — 추가 매수 안 함`); return; }
   const need = Math.max(1, cfg.addConfirm ?? 2);
   if (t.vote.n < need) { log('info', sym, `[회의] ${short(sym)} 같은 방향 판정 ${t.vote.n}/${need}번 — 다음 회의에서 한 번 더 같으면 추가 매수`); return; }
-  const ap = planFn ? planFn(m) : null;
+  const ap = planOf(m);
   if (!ap) return;
   if (ap.moved < -ap.slPct / 2) { log('info', sym, `[회의] ${short(sym)} 같은 방향 판정이지만 가격이 불리하게 움직여 추가 매수 건너뜀(${ap.moved.toFixed(2)}%)`); return; }
   const late = lateToTp(pos, ap.px);
@@ -657,7 +665,7 @@ async function openOffice(sym, m, an, meta = null) {
 async function openOffice0(sym, m, an, meta = null) {
   const cfg = S.settings.auto;
   if (await againstMarket(sym, m.final, '회의')) return;
-  const ap = planFn ? planFn(m) : null;
+  const ap = planOf(m);
   if (!ap) return;
   if (ap.moved < -ap.slPct / 2) { log('info', sym, `[회의] ${short(sym)} 판정 뒤 가격이 불리하게 움직여 건너뜀(${ap.moved.toFixed(2)}%)`); return; }
   const inst = await S.market.instrument(sym);

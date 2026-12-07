@@ -104,6 +104,7 @@ function simulate(sym, vs, v) {
     let curSl = sl, curTp = tp;
     const units = [entry];
     let votes = 0, lastAdd = x.i;
+    let beOn = false;
     const maxK = v.maxBars ? Math.min(d.k5.length - 1, x.i + v.maxBars) : d.k5.length - 1;
     for (; k <= maxK; k++) {
       const b = d.k5[k];
@@ -111,6 +112,12 @@ function simulate(sym, vs, v) {
       const hitTp = side === 'long' ? b.h >= curTp : b.l <= curTp;
       if (hitSl) { exit = curSl; break; }
       if (hitTp) { exit = curTp; break; }
+      // 본전 지키기(be): 목표까지 be만큼 왔으면 손절을 평단(+수수료)으로 올림 — 다음 봉부터
+      if (v.be && !beOn) {
+        const avg = units.reduce((a2, u) => a2 + u, 0) / units.length;
+        const best = side === 'long' ? b.h : b.l;
+        if ((best - avg) / (curTp - avg) >= v.be) { beOn = true; curSl = avg * (1 + dir * (FEE / 100)); }
+      }
       // 앱처럼 추가 매수: 같은 방향 판정(확신도 75%↑)이 2번 연속 · 최대 3번 · 15분 간격 · 목표 60% 넘게 왔으면 안 함 · BTC 흐름 반대면 안 함
       if (v.adds && units.length - 1 < 3) {
         const y = byI[k];
@@ -207,6 +214,15 @@ export const VARIANTS = {
   'RSI극단피함': { filter: (x, s) => (s === 'long' ? x.rsi < 65 : x.rsi > 35) },
   '걱정0~1': { filter: (x) => x.worries <= 1 },
   '숏만': { filter: (x, s) => s === 'short' },
+  'rr1': { rr: 1 },
+  '추가+rr1': { rr: 1, adds: true },
+  '추가+본전50': { adds: true, be: 0.5 },
+  '추가+본전60': { adds: true, be: 0.6 },
+  '추가+본전75': { adds: true, be: 0.75 },
+  '본전50': { be: 0.5 },
+  '추가+rr1.2': { rr: 1.2, adds: true },
+  '추가+rr1.5': { rr: 1.5, adds: true },
+  'rr1.2': { rr: 1.2 },
   'rr1.5': { rr: 1.5 },
   'rr2.5': { rr: 2.5 },
   'rr3': { rr: 3 },

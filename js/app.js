@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.4.8';
+const VERSION = '3.4.9';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1031,6 +1031,7 @@ function updateRoe() {
   if (m) m.textContent = fmtPrice(lp.mark);
   // 이미 넘은 수익률의 익절 버튼은 흐리게(바이비트가 받지 않음)
   document.querySelectorAll('#poscard [data-act=tp]').forEach((b) => { const v = Number(b.dataset.v); b.disabled = v > 0 && v <= lp.roe; });
+  document.querySelectorAll('#poscard [data-act=slr]').forEach((b) => { const v = Number(b.dataset.v); b.disabled = v > 0 && v <= -lp.roe; }); // 이미 넘은 손실률
 }
 
 function renderPos() {
@@ -1055,7 +1056,9 @@ function renderPos() {
     <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="add" data-v="${v}">${v}%</button>`).join('')}</div>
     <div class="lbl">닫기</div>
     <div class="chips">${PCTS.slice(0, -1).map((v) => `<button type="button" class="chip" data-act="close" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip danger" data-act="close" data-v="100">전부 닫기</button></div>
-    <div class="lbl">손절가</div>
+    <div class="lbl">손절 다시 걸기 (평단 기준 손실률)</div>
+    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="slr" data-v="${v}"${v <= -lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="slr" data-v="0">없앰</button></div>
+    <div class="lbl">손절가 직접</div>
     <div class="row2"><input id="slin" inputmode="decimal" placeholder="${p.sl ? fmtPrice(p.sl) : '가격 입력'}"><button type="button" class="btn" data-act="sl">손절 걸기</button></div>
   </section>`;
 }
@@ -1220,6 +1223,7 @@ async function onTradeClick(e) {
       }
       break;
     }
+    case 'slr': guard(() => act.setSlPct({ sym: ui.sym, slPct: v }), v ? '손절을 걸었어요' : '손절을 없앴어요'); break;
     case 'sl': {
       const raw = $('#slin').value.replace(/,/g, '').trim();
       const price = raw === '' ? 0 : Number(raw);
@@ -1687,6 +1691,8 @@ const RENDER = {
         ${num('f-trades', '하루 최대 매매', a.maxTrades, 1, 200, 1, '회')}
         ${num('f-addmax', '같은 방향 추가 매수', a.addMax ?? 3, 0, 10, 1, '회까지')}
         ${num('f-addgap', '추가 매수 간격', a.addGapMin ?? 15, 1, 720, 1, '분 이상')}
+        ${num('f-orr', '회의 진입 익절 거리', a.officeRr ?? 2, 1, 3, 0.1, '× 손절 거리')}
+        <p class="dim small">오토의 회의 진입 익절을 손절 거리의 몇 배에 걸지예요. 2 = 예전 그대로. 낮추면 익절이 가까워져 더 자주 익절하지만 한 번 수익이 작아져요. 백테스트(176일·20배·추가 매수 포함): 2배 승률 32% · 손익비 0.97 / 1.5배 40% · 0.90 / 1.2배 45% · 0.89 / 1배 51% · 0.86.</p>
         ${num('f-oconf', '회의 진입 확신도', a.officeMinConf ?? 65, 50, 95, 5, '% 이상')}
         ${num('f-ocnt', '회의 같은 방향 판정 연속', a.officeConfirm ?? 1, 1, 4, 1, '번 나오면 진입')}
         ${num('f-addconf', '추가 매수 확신도(회의)', a.addMinConf ?? 75, 50, 100, 1, '% 이상')}
@@ -1767,7 +1773,7 @@ const RENDER = {
           ...S.settings,
           auto: {
             ...a, officeTf: otf, tf: atf, rule: $('#f-rule').value, brkN: n('f-brkn', 5, 200), exit: aexit, slAtr: n('f-slatr', 0.3, 10), tpAtr: n('f-tpatr', 0.3, 20), riskPct: n('f-risk', 0.1, 10), source: src, symbols: syms, lev: n('f-lev', 1, 100), firstPct: n('f-first', 1, 50), tpPct: n('f-tp', 1, 200), slPct: n('f-slpct', 0, 99),
-            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
+            maxTrades: Math.round(n('f-trades', 1, 200)), addMax: Math.round(n('f-addmax', 0, 10)), addGapMin: n('f-addgap', 1, 720), officeMinConf: Math.round(n('f-oconf', 50, 95)), officeRr: Math.round(n('f-orr', 1, 3) * 10) / 10, officeConfirm: Math.round(n('f-ocnt', 1, 4)), lossStreak: Math.round(n('f-lstreak', 0, 10)), lossPauseH: n('f-lpause', 1, 48), dayLossPct: n('f-dayloss', 5, 50), addMinConf: Math.round(n('f-addconf', 50, 100)), addConfirm: Math.round(n('f-addcnt', 1, 5)), hours: n('f-hours', 0, 720), skipWeak: $('#f-weak').checked, btcAlign: $('#f-btcalign').checked,
             autoSl: $('#f-sl').checked, slAfterStage: Math.round(n('f-slafter', 1, 4)), slDistPct: n('f-sldist', 10, 98),
             dca: dca.map((d) => (d.sizePct === 0 ? { ...d, lossPct: 999, forcePct: 999 } : d)),
           },
@@ -2291,7 +2297,7 @@ function autoSummary(a, pro = S.settings.pro) {
   const lev = pro.on ? '프로(날씨별 배율)' : `${a.lev}배`;
   if (a.exit === 'atr') return `${rule} · ${lev} · 손절 ${a.slAtr} ATR · 익절 ${a.tpAtr} ATR · 1회 위험 ${a.riskPct}% · 물타기 없음`;
   const dcaTxt = a.dca.filter((d) => d.sizePct > 0).map((d) => `${d.stage}차 ${d.sizePct}%`).join('·') || '없음';
-  return `${rule} · ${lev} · 1차 ${a.firstPct}% · 익절 ${a.tpPct}% · 손절 ${a.slPct > 0 ? `${a.slPct}%` : '없음'} · 물타기 ${dcaTxt} · 자동 손절 ${a.autoSl ? `${a.slAfterStage}차 뒤` : '끔'}${a.skipWeak ? ' · 약한 신호 제외' : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') !== 'rule' ? ` · 회의 확신 ${a.officeMinConf ?? 65}%↑${(a.officeConfirm ?? 1) > 1 ? `·${a.officeConfirm}번 연속` : ''}` : ''}`;
+  return `${rule} · ${lev} · 1차 ${a.firstPct}% · 익절 ${a.tpPct}% · 손절 ${a.slPct > 0 ? `${a.slPct}%` : '없음'} · 물타기 ${dcaTxt} · 자동 손절 ${a.autoSl ? `${a.slAfterStage}차 뒤` : '끔'}${a.skipWeak ? ' · 약한 신호 제외' : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') !== 'rule' ? ` · 회의 확신 ${a.officeMinConf ?? 65}%↑${(a.officeRr ?? 2) !== 2 ? ` · 회의 익절 ×${a.officeRr}` : ''}${(a.officeConfirm ?? 1) > 1 ? `·${a.officeConfirm}번 연속` : ''}` : ''}`;
 }
 // 큰 수익률은 짧게(+12,345% → +12,345%, 소수점 없음)
 const pctBig = (v) => `${signed(v, Math.abs(v) >= 1000 ? 0 : 1)}%`;
