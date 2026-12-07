@@ -16,13 +16,13 @@ import * as cloud from './cloud.js';
 import * as kv from './keyvault.js';
 import * as sfx from './sfx.js';
 import * as act from './actions.js';
-import { COINS, short, analyze, staffLines, WEATHER, merge, tpPrice, fixedSlPrice, RULES, LIMITS, MANUAL, tpPrice as tpAt, fixedSlPrice as slAt } from './strategy.js';
+import { COINS, short, analyze, staffLines, WEATHER, merge, tpPrice, fixedSlPrice, RULES, LIMITS, MANUAL, tpPrice as tpAt, fixedSlPrice as slAt, entryNo } from './strategy.js';
 import { createChart, fmtPrice, LINES } from './chart.js';
 import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.4.11';
+const VERSION = '3.4.12';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1048,7 +1048,7 @@ function renderPos() {
   const lp = livePnl(p);
   const mine = S.run && S.run.trades && S.run.trades[ui.sym];
   el.innerHTML = `<section class="card pos ${p.side}">
-    <div class="card-h"><b>${p.side === 'long' ? '롱' : '숏'} ${p.lev}배</b>${mine ? `<span class="tag">${mine.adopted ? '오토(이어받음)' : `오토 ${mine.stage}차`}</span>` : '<span class="tag dim">직접</span>'}</div>
+    <div class="card-h"><b>${p.side === 'long' ? '롱' : '숏'} ${p.lev}배</b>${mine ? `<span class="tag">${mine.adopted ? '오토(이어받음)' : `오토 ${entryNo(mine)}차`}</span>` : '<span class="tag dim">직접</span>'}</div>
     <div class="roe-big" id="roebig"></div>
     <div class="grid4">
       <div><small>수량</small>${p.size}</div><div><small>평단</small>${fmtPrice(p.avg)}</div>
@@ -1125,7 +1125,7 @@ function renderAuto() {
       <button type="button" class="btn ghost" data-act="brakeoff" id="brake-off">손실 브레이크 풀기</button>` : ''}
       <p class="dim">${autoSummary(a)}</p>
       ${a.btcAlign !== false && engine.marketNow() !== undefined ? `<p class="dim small">BTC 흐름(15분봉): ${engine.marketNow() === 'up' ? '오름 → 롱만 들어가요' : engine.marketNow() === 'down' ? '내림 → 숏만 들어가요' : '애매함 → 양쪽 다 봐요'}</p>` : ''}
-      ${trades.length ? `<p>${trades.map(([s, t]) => `${short(s)} ${t.side === 'long' ? '롱' : '숏'} ${t.adopted ? '이어받음' : `${t.stage}차`}${t.web && t.web.n > 1 ? ` · 거미줄 ${t.web.done}/${t.web.n}칸` : ''}`).join(' · ')}</p>` : '<p class="dim">신호 기다리는 중</p>'}
+      ${trades.length ? `<p>${trades.map(([s, t]) => `${short(s)} ${t.side === 'long' ? '롱' : '숏'} ${t.adopted ? '이어받음' : `${entryNo(t)}차`}${t.web && t.web.n > 1 ? ` · 거미줄 ${t.web.done}/${t.web.n}칸` : ''}`).join(' · ')}</p>` : '<p class="dim">신호 기다리는 중</p>'}
       ${!sync.isLeader() ? `<p class="warn">⇄ 지금 ${esc(sync.info.other || '다른 기기')}에서 오토 모드가 돌고 있어요. 이 기기는 보기만 해요. 여기서 주문하거나 멈추면 이 기기가 넘겨받아요.</p>` : ''}
       ${serverRuns() ? `<p class="dim">☁ 24시간 서버가 1분마다 판단해요 — 폰·패드를 꺼도 계속돼요 · ${beatText()}</p>` : `<p class="warn">이 화면을 켜 두세요. 화면이 꺼지거나 다른 앱으로 가면 새 진입·추가 진입을 하지 않아요(바이비트에 걸린 익절·손절은 그대로 작동).</p>`}
       <button type="button" class="btn danger" data-act="autostop">오토 모드 멈추기</button>`;

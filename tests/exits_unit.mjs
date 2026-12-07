@@ -86,5 +86,10 @@ check('R2 1배 → 롱 익절이 손절 거리만큼(102)', engine.planOf({ fina
 S.settings = strategy.merge({ auto: { officeRr: 1.5 } });
 check('R3 1.5배 → 숏 익절 97', Math.abs(engine.planOf({ final: 'short' }).tp - 97) < 1e-9);
 
+// 진입 차수 표시(3.4.12~): 처음 1차 · 추가 매수·물타기마다 +1
+check('N1 처음 진입 = 1차', strategy.entryNo({ stage: 1 }) === 1 && strategy.entryNo({}) === 1);
+check('N2 같은 방향 추가 매수 2번 → 3차', strategy.entryNo({ stage: 1, adds: 2 }) === 3);
+check('N3 물타기 2단계 + 추가 1번 → 3차', strategy.entryNo({ stage: 2, adds: 1 }) === 3);
+
 console.log(`\n총 ${total}개 중 통과 ${pass}개`);
 if (pass !== total) process.exit(1);
