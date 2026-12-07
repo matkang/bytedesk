@@ -292,7 +292,8 @@ with sync_playwright() as pw:
     p2 = wait_until(lambda: (lambda p: p if p and p['adds'] >= 1 else None)(idb(pg, 'paper')['pos'].get('BTCUSDT')), 8000)
     check('C9 손실 45% → 2차 추가 진입', p2 and p2['size'] > pos['size'], f"size {pos['size']:.3f}→{p2['size']:.3f}" if p2 else '')
     pg.wait_for_timeout(2500); p2 = idb(pg, 'paper')['pos'].get('BTCUSDT') or p2
-    check('C10 추가 뒤 익절을 새 평단 기준으로', p2 and abs(p2['tp'] - p2['avg'] * 1.005) < 2, f"tp {p2['tp'] if p2 else ''} avg {p2['avg'] if p2 else ''}")
+    # 익절 기본 50%(3.6.2~) · 20배 → 평단 × 1.025
+    check('C10 추가 뒤 익절을 새 평단 기준으로', p2 and abs(p2['tp'] - p2['avg'] * 1.025) < 3, f"tp {p2['tp'] if p2 else ''} avg {p2['avg'] if p2 else ''}")
     logs = idb(pg, 'logs')
     check('C11 기록: 1차·2차', any('1차 진입' in l['text'] for l in logs) and any('2차 추가' in l['text'] for l in logs))
     m.price('BTCUSDT', round(p2['tp'] + 5, 1)); pg.wait_for_timeout(1200)
