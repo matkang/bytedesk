@@ -612,8 +612,3 @@ details.card[open] > summary { margin-bottom: 8px; }
 .pm-btns .pm-replay { background: repeating-linear-gradient(0deg, #f5c842 0 3px, #e3b43a 3px 5px); color: #1a1a1a; font-weight: 700; }
 .pm-btns .pm-close { background: #000000; color: #e8e8f5; }
 @media (max-width: 380px) { .pm-2 .pm-box { padding: 10px 9px; } .pm-2 .pm-h { font-size: 13.5px; } .pm-2 .pm-st { padding: 1px 4px; } .pm-card { padding: 16px 10px 14px; } }
-
-/* 주소 이사 안내(예전 주소 /bytedesk/로 열었을 때만) */
-#moved { position: fixed; left: 10px; right: 10px; top: calc(8px + env(safe-area-inset-top)); z-index: 70; max-width: 600px; margin: 0 auto; padding: 12px 14px; border-radius: 12px; background: #000; border: 2px solid #e8b22e; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
-#moved span { font-size: 13px; color: var(--sub, #aaa); }
-#moved a { display: block; text-align: center; padding: 10px; border-radius: 10px; background: #e8b22e; color: #17130c; font-weight: 700; text-decoration: none; }

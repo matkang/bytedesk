@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.5.0';
+const VERSION = '3.5.1';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2265,22 +2265,6 @@ async function checkUpdate() {
   }
 }
 
-// 주소 이사(3.5.0): 저장소 이름이 bytedesk → coindesk로 바뀜. 예전 주소(/bytedesk/)로 열었고 새 주소가 열리면 안내 띠
-// 같은 사이트(matkang.github.io)라 로그인·모의 계좌·기록·설정·오토는 새 주소에서도 그대로
-const NEW_HOME = '/coindesk/';
-async function movedCheck() {
-  if (!location.pathname.startsWith('/bytedesk/')) return;
-  try {
-    const r = await fetch(`${NEW_HOME}server.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (!r.ok) return;
-  } catch { return; }
-  if (document.getElementById('moved')) return;
-  const d = document.createElement('div');
-  d.id = 'moved';
-  d.innerHTML = `<b>📦 Coin Desk 주소가 바뀌었어요</b><span>새 주소에서 열고 홈 화면에 다시 추가해 주세요. 로그인·기록·오토·포지션은 그대로예요.</span><a href="${NEW_HOME}${location.hash}">새 주소로 열기 → matkang.github.io/coindesk</a>`;
-  document.body.appendChild(d);
-}
-
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
@@ -2732,7 +2716,6 @@ async function boot() {
   });
   installBanner();
   registerSW();
-  movedCheck();
   afterUpdateNotice();
   welcome();
   // 이 기기에 연결한 바이비트 키가 7일 안에 만료되면 하루 한 번 알림

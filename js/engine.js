@@ -532,7 +532,7 @@ async function addMore(sym, pos, t, src, { an, px, ap, fast = false }) {
   const w = await S.client.wallet();
   const plan = entryPlan({ available: w.available * 0.95, price: px, lev: pos.lev, pct: cfg.firstPct, inst });
   if (plan.tooSmall) { log('err', sym, `${short(sym)} 추가 매수할 잔고가 부족해요`); t.lastAddAt = Date.now(); await saveRun(); return; }
-  await S.client.marketOrder({ symbol: sym, side: pos.side === 'long' ? 'Buy' : 'Sell', qty: roundStep(plan.qty, inst.step), linkId: `bd-${Date.now()}` });
+  await S.client.marketOrder({ symbol: sym, side: pos.side === 'long' ? 'Buy' : 'Sell', qty: roundStep(plan.qty, inst.step), linkId: `cd-${Date.now()}` });
   t.adds = (t.adds || 0) + 1;
   t.lastAddAt = Date.now();
   await saveRun();
@@ -628,7 +628,7 @@ async function webFill(sym) {
   const inst = await S.market.instrument(sym);
   const qty = roundStep(w.slice * k, inst.step);
   try {
-    await S.client.marketOrder({ symbol: sym, side: t.side === 'long' ? 'Buy' : 'Sell', qty, linkId: `bd-${Date.now()}` });
+    await S.client.marketOrder({ symbol: sym, side: t.side === 'long' ? 'Buy' : 'Sell', qty, linkId: `cd-${Date.now()}` });
   } catch (e) {
     w.n = w.done; // 잔고 부족 등 — 남은 칸은 접고 지금 크기로 관리(같은 주문을 계속 시도하지 않게)
     await saveRun();
@@ -677,7 +677,7 @@ async function openOffice0(sym, m, an, meta = null) {
   const tp = roundStep(ap.tp, inst.tick);
   const sl = roundStep(ap.sl, inst.tick);
   const web = webStart(sym, plan, ap.px, Math.abs(ap.px - ap.sl), inst);
-  await S.client.marketOrder({ symbol: sym, side: m.final === 'long' ? 'Buy' : 'Sell', qty: roundStep(web ? web.slice : plan.qty, inst.step), tp, sl, linkId: `bd-${Date.now()}` });
+  await S.client.marketOrder({ symbol: sym, side: m.final === 'long' ? 'Buy' : 'Sell', qty: roundStep(web ? web.slice : plan.qty, inst.step), tp, sl, linkId: `cd-${Date.now()}` });
   S.run.trades[sym] = { side: m.final, stage: 1, openedAt: Date.now(), lev, src: 'office', tp: Number(tp), sl: Number(sl), conf: m.conf, ...(web ? { web } : {}) };
   if (web) webCount();
   if (S.run.ovote) delete S.run.ovote[sym];
@@ -712,7 +712,7 @@ async function open0(sym, side, an, px, src = 'rule', meta = null) {
   const tp = roundStep(ex ? ex.tp : tpPrice(px, side, lev, cfg.tpPct), inst.tick);
   const sl0 = ex ? roundStep(ex.sl, inst.tick) : cfg.slPct > 0 ? roundStep(fixedSlPrice(px, side, lev, cfg.slPct), inst.tick) : undefined;
   const web = webStart(sym, plan, px, sl0 ? Math.abs(px - Number(sl0)) : (an.atr > 0 ? an.atr * 1.5 : 0), inst);
-  await S.client.marketOrder({ symbol: sym, side: side === 'long' ? 'Buy' : 'Sell', qty: roundStep(web ? web.slice : plan.qty, inst.step), tp, sl: sl0, linkId: `bd-${Date.now()}` });
+  await S.client.marketOrder({ symbol: sym, side: side === 'long' ? 'Buy' : 'Sell', qty: roundStep(web ? web.slice : plan.qty, inst.step), tp, sl: sl0, linkId: `cd-${Date.now()}` });
   S.run.trades[sym] = { side, stage: 1, openedAt: Date.now(), lev, src, ...(ex ? { tp: Number(tp), sl: Number(sl0) } : {}), ...(web ? { web } : {}) };
   if (web) webCount();
   if (meta && S.run.ovote) delete S.run.ovote[sym]; // 진입했으니 연속 판정은 처음부터

@@ -115,16 +115,16 @@ export async function saveKv(uid: string, before: Record<string, Row>, after: Re
 //    · 앱을 올릴 때 같이 올라가는 server.json의 커밋이 다르면, 그 커밋의 앱 코드를 받아 바꿔 씀(5분마다 확인)
 //      → 앱 엔진을 고치면 서버도 다시 배포 없이 같은 코드로. 받기·실행에 실패하면 기본 코드 그대로
 const BUNDLED = 'a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f';
-import * as store0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/store.js';
-import * as state0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/state.js';
-import * as strategy0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/strategy.js';
-import * as bybit0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/bybit.js';
-import * as paper0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/paper.js';
-import * as engine0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/engine.js';
-import * as analysis0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/analysis.js';
+import * as store0 from 'https://cdn.jsdelivr.net/gh/matkang/coindesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/store.js';
+import * as state0 from 'https://cdn.jsdelivr.net/gh/matkang/coindesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/state.js';
+import * as strategy0 from 'https://cdn.jsdelivr.net/gh/matkang/coindesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/strategy.js';
+import * as bybit0 from 'https://cdn.jsdelivr.net/gh/matkang/coindesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/bybit.js';
+import * as paper0 from 'https://cdn.jsdelivr.net/gh/matkang/coindesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/paper.js';
+import * as engine0 from 'https://cdn.jsdelivr.net/gh/matkang/coindesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/engine.js';
+import * as analysis0 from 'https://cdn.jsdelivr.net/gh/matkang/coindesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/analysis.js';
 const M0 = { commit: BUNDLED, how: 'bundled', store: store0, state: state0, strategy: strategy0, bybit: bybit0, paper: paper0, engine: engine0, analysis: analysis0, market: bybit0.createMarket('live') };
-// 저장소 이름: 2026-12-07에 bytedesk → coindesk로 바꿈. 새 이름 먼저, 안 되면 예전 이름(깃허브가 옮겨 줌)
-export const REPOS = ['coindesk', 'bytedesk'];
+// 저장소 이름(받아 올 곳) — 여러 개면 앞에서부터 차례로
+export const REPOS = ['coindesk'];
 // 따라갈 커밋: GitHub Pages가 안 될 때를 대비해 GitHub 원본 주소도 봄
 const PIN_URLS = REPOS.flatMap((n) => [`https://matkang.github.io/${n}/server.json`, `https://raw.githubusercontent.com/matkang/${n}/main/server.json`]);
 // 저장소 이름을 차례로 바꿔 가며 받기(처음 되는 것)

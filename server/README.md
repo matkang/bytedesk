@@ -8,7 +8,7 @@
   - `/bd/signup`은 닫음(410) — 새 사람은 앱 첫 화면 **Google로 시작하기**
 - 서버는 앱 코드(이 저장소 `js/*.js`)를 그대로 씀.
   - 기본: 배포 때 `core.ts`에 import로 묶어 둔 커밋(`BUNDLED`).
-  - **자동 따라가기**: 앱과 같이 올라가는 `server.json`(https://matkang.github.io/coindesk/server.json, 안 되면 예전 bytedesk 주소)의 `{"commit": "..."}`가 다르면, 서버가 5분 안에 그 커밋의 앱 코드를 jsDelivr에서 받아 바꿔 씀(다시 배포 안 해도 됨). 받기·실행이 실패하면 묶어 둔 코드 그대로.
+  - **자동 따라가기**: 앱과 같이 올라가는 `server.json`(https://matkang.github.io/coindesk/server.json)의 `{"commit": "..."}`가 다르면, 서버가 5분 안에 그 커밋의 앱 코드를 jsDelivr에서 받아 바꿔 씀(다시 배포 안 해도 됨). 받기·실행이 실패하면 묶어 둔 코드 그대로.
   - 앱을 올릴 때: 앱 커밋 → 그 커밋 해시를 `server.json`에 적어 한 번 더 커밋.
   - 확인: `/bd/health` → `commit`, `how`(bundled/remote), `modsErr`. 미리 시험: `/bd/health?try=<커밋 40자>`.
 ## 여러 사람(로그인·자리)
@@ -26,7 +26,7 @@
   1. Google Cloud Console → API 및 서비스 → OAuth 동의 화면(외부, 앱 이름 Coin Desk) → **프로덕션으로 게시**.
   2. 사용자 인증 정보 → OAuth 클라이언트 ID(웹) — 승인된 JavaScript 원본 `https://matkang.github.io`, 승인된 리디렉션 URI `https://ywpdwcnzkykbbqocgzew.supabase.co/auth/v1/callback`.
   3. Supabase → Authentication → Sign In / Providers → Google 켜고 Client ID·Secret 붙여넣기 · "Allow new users to sign up" 켜 둠.
-  4. Supabase → Authentication → URL Configuration → Site URL `https://matkang.github.io/coindesk/`, Redirect URLs에 같은 주소 추가(3.5.0 전 주소 `/bytedesk/`도 남겨 둠).
+  4. Supabase → Authentication → URL Configuration → Site URL `https://matkang.github.io/coindesk/`, Redirect URLs에 같은 주소 추가.
 
 - 저장: `public.kv` (사용자별 settings, paper, run, logs, tags, meets, prefs, beat)
 - 끝난 거래: `public.trades` (모의·실전, 개수 제한 없음) · 합계는 `trade_stats(mode, since)`
