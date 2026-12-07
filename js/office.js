@@ -124,7 +124,7 @@ export function portrait(canvas, id) {
   canvas.width = 16;
   canvas.height = 14;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#14142a';
+  ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, 16, 14);
   if (!s) return;
   if (s.cat) drawCat(ctx, 1, 1, {}); else drawPerson(ctx, s, 2, 2, {});
@@ -170,9 +170,9 @@ export function createOffice(root) {
   }
 
   function drawRoom() {
-    px(0, 0, W, 44, '#3a3350');
-    for (let x = 0; x < W; x += 12) px(x, 0, 1, 44, '#342e49');
-    px(0, 40, W, 4, '#2a2540');
+    px(0, 0, W, 44, '#0c0c0c'); // 위쪽 벽(3.4.11~ 검은색, Gold Desk와 같게)
+    for (let x = 0; x < W; x += 12) px(x, 0, 1, 44, '#161616');
+    px(0, 40, W, 4, '#1e1e1e');
     const sc = skyColors();
     px(5, 5, 44, 30, '#5a4630');
     px(7, 7, 40, 26, weather === 'storm' ? '#3b4561' : sc.sky);
@@ -206,18 +206,17 @@ export function createOffice(root) {
     px(106, 5, 90, 16, '#111'); px(107, 6, 88, 14, '#080808');
     px(106, 23, 90, 13, '#111'); px(107, 24, 88, 11, '#0d1218');
     for (let y = 44; y < H; y += 6) {
-      px(0, y, W, 6, (y / 6) % 2 ? '#a7794b' : '#9d7045');
-      px(0, y + 5, W, 1, '#7d5634');
-      for (let x = ((y * 7) % 31); x < W; x += 31) px(x, y, 1, 5, '#7d5634');
+      px(0, y, W, 6, (y / 6) % 2 ? '#070707' : '#000000'); // 바닥(3.4.11~ 검은색, Gold Desk와 같게)
+      px(0, y + 5, W, 1, '#141414');
+      for (let x = ((y * 7) % 31); x < W; x += 31) px(x, y, 1, 5, '#141414');
     }
-    px(2, R1 - 18, 196, 54, 'rgba(60,90,160,.22)');
-    px(2, R2 - 18, 96, 54, 'rgba(200,120,40,.2)');
-    px(102, R2 - 18, 96, 54, 'rgba(40,160,200,.18)');
-    px(2, R3 - 18, 146, 54, 'rgba(170,50,60,.2)');
-    px(152, R3 - 18, 46, 54, 'rgba(40,140,90,.24)');
-    px(100, R4 - 18, 98, 50, 'rgba(110,70,40,.35)');
-    px(100, R2 - 18, 1, 54, '#cfe3ef');
-    px(150, R3 - 18, 1, 54, '#cfe3ef');
+    // 팀 칸막이(3.4.11~): 방 배경색 대신 흰 칸막이로 팀을 나눔 — 가로(줄 사이)·세로(같은 줄 안)
+    const wallH = (y) => { px(0, y, W, 2, '#e9e9e9'); px(0, y + 2, W, 1, '#6f6f6f'); for (let x = 0; x < W; x += 25) px(x, y - 1, 2, 4, '#bdbdbd'); };
+    const wallV = (x, y0, y1) => { px(x, y0, 2, y1 - y0, '#e9e9e9'); px(x + 2, y0, 1, y1 - y0, '#6f6f6f'); };
+    [R2 - 21, R3 - 21, R4 - 21].forEach(wallH);
+    wallV(99, R2 - 19, R3 - 21);
+    wallV(149, R3 - 19, R4 - 21);
+    wallV(98, R4 - 19, H);
     px(10, R4 - 6, 14, 24, '#5b5f6b'); px(12, R4 - 3, 10, 8, '#20222a'); px(15, R4 + 8, 6, 4, '#e6e6e6');
     if (frame % 120 < 60) px(17, R4 - 9 - ((frame / 10) % 4), 1, 3, 'rgba(255,255,255,.6)');
     px(34, R4 + 4, 10, 16, '#8b5a3c'); px(31, R4 - 7, 16, 12, '#3fae5a'); px(35, R4 - 13, 8, 7, '#55c271');

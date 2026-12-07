@@ -175,7 +175,7 @@ body { -webkit-font-smoothing: none; }
 .pbtn.go { color: #1a1a1a; }
 .pbtn:disabled { opacity: .7; }
 
-.office-wrap { position: relative; border: 3px solid #3a3a6a; box-shadow: 0 0 0 2px #3a3a6a; border-radius: 0; overflow: hidden; }
+.office-wrap { position: relative; border: 3px solid #000000; box-shadow: 0 0 0 2px #454545; border-radius: 0; overflow: hidden; }
 .office-cv { display: block; width: 100%; aspect-ratio: 200 / 290; image-rendering: pixelated; image-rendering: crisp-edges; }
 .ov { position: absolute; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap; }
 .zone { font-size: clamp(8px, 2.3vw, 12px); color: #fff; background: #15121f; border: 2px solid #3a3a6a; padding: 1px 6px; box-shadow: 2px 2px 0 rgba(0,0,0,.5); }
