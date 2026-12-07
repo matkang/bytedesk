@@ -66,10 +66,9 @@ export async function setTpPct({ sym, tpPct }) {
   const inst = await S.market.instrument(sym);
   const tp = tpPct ? roundStep(tpPrice(p.avg, p.side, p.lev, tpPct), inst.tick) : 0;
   // 바이비트는 롱 익절을 지금 가격보다 위(숏은 아래)로만 받아요 — 이미 그 수익률을 넘었으면 10001 오류라 미리 막음
-  const pxs = [Number(lastPx(sym)), Number(p.mark)].filter((v) => v > 0);
-  if (tp && pxs.length) {
+  const px = Number(lastPx(sym)) || Number(p.mark) || 0; // 화면에 보이는 지금 가격
+  if (tp && px > 0) {
     const long = p.side === 'long';
-    const px = long ? Math.max(...pxs) : Math.min(...pxs);
     if (long ? Number(tp) <= px : Number(tp) >= px) {
       const roeNow = ((long ? px - p.avg : p.avg - px) / p.avg) * p.lev * 100;
       throw new Error(`이미 수익률 ${tpPct}%를 넘었어요(지금 약 ${roeNow >= 0 ? '+' : ''}${roeNow.toFixed(1)}%). 익절은 지금 가격보다 ${long ? '위' : '아래'}로만 걸 수 있어요 — 더 큰 %를 고르거나 '닫기'로 수익을 챙기세요`);
@@ -83,6 +82,13 @@ export async function setSlPrice({ sym, price }) {
   need();
   const inst = await S.market.instrument(sym);
   const sl = price ? roundStep(price, inst.tick) : 0;
+  // 손절도 마찬가지 — 롱은 지금 가격보다 아래, 숏은 위로만 걸 수 있어요(아니면 바이비트 10001)
+  const p = posOf(sym);
+  const px = p ? Number(lastPx(sym)) || Number(p.mark) || 0 : 0;
+  if (sl && px > 0) {
+    const long = p.side === 'long';
+    if (long ? Number(sl) >= px : Number(sl) <= px) throw new Error(`손절은 지금 가격(${px})보다 ${long ? '아래' : '위'}로만 걸 수 있어요 — 바로 끊으려면 '닫기'를 쓰세요`);
+  }
   await S.client.setTpSl(sym, { sl });
   log('sl', sym, sl ? `${short(sym)} 손절 ${sl}` : `${short(sym)} 손절 없앰`);
 }

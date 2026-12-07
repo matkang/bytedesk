@@ -537,8 +537,8 @@ async function addMore(sym, pos, t, src, { an, px, ap, fast = false }) {
     if (src === 'office' && ap) { tp = roundStep(ap.tp, inst.tick); sl = roundStep(ap.sl, inst.tick); }
     else if (cfg.exit === 'atr' && an.atr > 0) { const ex = atrExits(p.avg, p.side, an.atr, cfg); tp = roundStep(ex.tp, inst.tick); sl = roundStep(ex.sl, inst.tick); }
     else tp = roundStep(tpPrice(p.avg, p.side, p.lev, cfg.tpPct), inst.tick);
-    if (sl !== undefined) { await S.client.setTpSl(sym, { tp, sl }); if (t.sl) { t.tp = Number(tp); t.sl = Number(sl); } }
-    else { await S.client.setTpSl(sym, { tp }); if (t.sl) t.tp = Number(tp); if (cfg.slPct > 0 || (cfg.autoSl && t.stage >= cfg.slAfterStage)) await placeSl(sym, p, inst, t.stage); }
+    if (sl !== undefined) { if (!(await setExits(sym, p, { tp, sl })) && t.sl) { t.tp = Number(tp); t.sl = Number(sl); } }
+    else if (!(await setExits(sym, p, { tp }))) { if (t.sl) t.tp = Number(tp); if (cfg.slPct > 0 || (cfg.autoSl && t.stage >= cfg.slAfterStage)) await placeSl(sym, p, inst, t.stage); }
     await saveRun();
     exitTxt = ` · 익절 ${tp}${sl !== undefined ? ` · 손절 ${sl}` : ''}`;
   }
@@ -639,12 +639,11 @@ async function webFill(sym) {
   const p2 = posOf(sym);
   let exitTxt = '';
   if (p2) {
-    if (t.sl) { await S.client.setTpSl(sym, { tp: t.tp, sl: t.sl }); exitTxt = ` · 익절 ${t.tp} · 손절 ${t.sl} 그대로`; } // 회의·ATR: 처음 정한 가격 그대로
+    if (t.sl) { await setExits(sym, p2, { tp: t.tp, sl: t.sl }); exitTxt = ` · 익절 ${t.tp} · 손절 ${t.sl} 그대로`; } // 회의·ATR: 처음 정한 가격 그대로
     else { // 익절 %: 새 평단 기준으로 다시
       const cfg = S.settings.auto;
       const tp = roundStep(tpPrice(p2.avg, p2.side, p2.lev, cfg.tpPct), inst.tick);
-      await S.client.setTpSl(sym, { tp });
-      if (cfg.slPct > 0 || (cfg.autoSl && t.stage >= cfg.slAfterStage)) await placeSl(sym, p2, inst, t.stage);
+      if (!(await setExits(sym, p2, { tp })) && (cfg.slPct > 0 || (cfg.autoSl && t.stage >= cfg.slAfterStage))) await placeSl(sym, p2, inst, t.stage);
       exitTxt = ` · 익절 ${tp}`;
     }
   }
@@ -721,7 +720,7 @@ async function manage(sym, pos, t, an, cfg) {
   const inst = await S.market.instrument(sym);
   // ATR 방식으로 연 매매: 물타기 없음, 걸어 둔 익절·손절이 빠졌으면 다시 걸기만
   if (t.sl) {
-    if (!pos.sl || !pos.tp) { await S.client.setTpSl(sym, { tp: t.tp, sl: t.sl }); log('sl', sym, `${short(sym)} 익절 ${t.tp} · 손절 ${t.sl} 다시 걸었어요`); }
+    if ((!pos.sl || !pos.tp) && !(await setExits(sym, pos, { tp: t.tp, sl: t.sl }))) log('sl', sym, `${short(sym)} 익절 ${t.tp} · 손절 ${t.sl} 다시 걸었어요`);
     return;
   }
   const due = dcaDue(pos, t.stage, an, cfg);
@@ -743,13 +742,36 @@ async function manage(sym, pos, t, an, cfg) {
     const p = posOf(sym);
     if (p) {
       const tp = roundStep(tpPrice(p.avg, p.side, p.lev, cfg.tpPct), inst.tick);
-      await S.client.setTpSl(sym, { tp });
-      if (cfg.slPct > 0 || (cfg.autoSl && t.stage >= cfg.slAfterStage)) await placeSl(sym, p, inst, t.stage);
+      if (!(await setExits(sym, p, { tp })) && (cfg.slPct > 0 || (cfg.autoSl && t.stage >= cfg.slAfterStage))) await placeSl(sym, p, inst, t.stage);
     }
     return;
   }
   // 손절이 빠져 있으면 다시 걸기
   if (!pos.sl && (cfg.slPct > 0 || (cfg.autoSl && t.stage >= cfg.slAfterStage))) await placeSl(sym, pos, inst, t.stage);
+}
+
+// 익절·손절 걸기 — 실전 바이비트는 이미 지난 가격(롱 익절이 지금 가격 아래 등)을 10001로 거절해요.
+// 모의는 그런 익절·손절을 다음 가격에 바로 닫으니, 실전도 똑같이 시장가로 바로 닫음. 닫았으면 true
+export async function setExits(sym, pos, tpsl) {
+  if (S.client.env !== 'paper' && pos) {
+    const tk = S.tickers[sym];
+    const px = Number((tk && tk.last) || pos.mark) || 0;
+    const long = pos.side === 'long';
+    const tp = Number(tpsl.tp) || 0;
+    const sl = Number(tpsl.sl) || 0;
+    const hit = !(px > 0) ? null
+      : tp > 0 && (long ? tp <= px : tp >= px) ? ['익절', tp]
+        : sl > 0 && (long ? sl >= px : sl <= px) ? ['손절', sl] : null;
+    if (hit) {
+      const inst = await S.market.instrument(sym);
+      await S.client.marketOrder({ symbol: sym, side: long ? 'Sell' : 'Buy', qty: roundStep(pos.size, inst.step), reduceOnly: true });
+      log('close', sym, `${short(sym)} ${hit[0]} 가격 ${hit[1]}을 이미 지나서 바로 닫았어요(지금 ${px} · 모의와 같게)`);
+      await refreshFn();
+      return true;
+    }
+  }
+  await S.client.setTpSl(sym, tpsl);
+  return false;
 }
 
 // 손절가 정하기: ① 설정한 손절 %(증거금 대비) ② 자동 손절(정한 차수 뒤, 청산가까지 거리의 %)
@@ -766,7 +788,7 @@ async function placeSl(sym, p, inst, stage) {
   if (!cands.length) return;
   const best = cands.reduce((a, b) => ((long ? b.v > a.v : b.v < a.v) ? b : a));
   const sl = roundStep(best.v, inst.tick);
-  await S.client.setTpSl(sym, { sl });
+  if (await setExits(sym, p, { sl })) return;
   log('sl', sym, `${short(sym)} 손절 ${sl} (${best.why})`);
 }
 

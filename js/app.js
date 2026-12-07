@@ -22,7 +22,9 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.4.7';
+const VERSION = '3.4.8';
+// % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
+const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1048,11 +1050,11 @@ function renderPos() {
       <div><small>청산가</small>${p.liq ? fmtPrice(p.liq) : '-'}</div><div></div>
     </div>
     <div class="lbl">익절 다시 걸기 (평단 기준 수익률)</div>
-    <div class="chips">${[5, 10, 20, 30, 50, 100].map((v) => `<button type="button" class="chip" data-act="tp" data-v="${v}"${v <= lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="tp" data-v="0">없앰</button></div>
+    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="tp" data-v="${v}"${v <= lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="tp" data-v="0">없앰</button></div>
     <div class="lbl">추가 진입 (사용 가능 잔고의)</div>
-    <div class="chips">${[10, 20, 30, 40, 50].map((v) => `<button type="button" class="chip" data-act="add" data-v="${v}">${v}%</button>`).join('')}</div>
+    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="add" data-v="${v}">${v}%</button>`).join('')}</div>
     <div class="lbl">닫기</div>
-    <div class="chips">${[10, 20, 30, 40, 50].map((v) => `<button type="button" class="chip" data-act="close" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip danger" data-act="close" data-v="100">전부 닫기</button></div>
+    <div class="chips">${PCTS.slice(0, -1).map((v) => `<button type="button" class="chip" data-act="close" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip danger" data-act="close" data-v="100">전부 닫기</button></div>
     <div class="lbl">손절가</div>
     <div class="row2"><input id="slin" inputmode="decimal" placeholder="${p.sl ? fmtPrice(p.sl) : '가격 입력'}"><button type="button" class="btn" data-act="sl">손절 걸기</button></div>
   </section>`;
@@ -1068,11 +1070,11 @@ function renderOrder() {
     <div class="lbl">배율 <b id="levv">${ui.lev}배</b></div>
     <input type="range" id="levr" min="1" max="100" value="${ui.lev}">
     <div class="lbl">증거금 (사용 가능 잔고의)</div>
-    <div class="chips">${[10, 20, 30, 40, 50].map((v) => `<button type="button" class="chip ${ui.pct === v ? 'on' : ''}" data-act="pct" data-v="${v}">${v}%</button>`).join('')}</div>
+    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip ${ui.pct === v ? 'on' : ''}" data-act="pct" data-v="${v}">${v}%</button>`).join('')}</div>
     <div class="lbl">익절 (증거금 대비 수익률)</div>
-    <div class="chips">${[5, 10, 20, 30].map((v) => `<button type="button" class="chip ${ui.tp === v ? 'on' : ''}" data-act="tpp" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip ${ui.tp === 0 ? 'on' : ''}" data-act="tpp" data-v="0">없음</button></div>
+    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip ${ui.tp === v ? 'on' : ''}" data-act="tpp" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip ${ui.tp === 0 ? 'on' : ''}" data-act="tpp" data-v="0">없음</button></div>
     <div class="lbl">손절 (증거금 대비 손실률)</div>
-    <div class="chips">${[5, 10, 20, 30, 50].map((v) => `<button type="button" class="chip ${ui.sl === v ? 'on' : ''}" data-act="slp" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip ${!ui.sl ? 'on' : ''}" data-act="slp" data-v="0">없음</button></div>
+    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip ${ui.sl === v ? 'on' : ''}" data-act="slp" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip ${!ui.sl ? 'on' : ''}" data-act="slp" data-v="0">없음</button></div>
     <div class="preview" id="preview">…</div>
     <button type="button" class="btn big ${ui.side}" data-act="order">${S.client ? `${short(ui.sym)} ${ui.side === 'long' ? '롱' : '숏'} 시장가 주문${S.mode === 'paper' ? ' (모의)' : ''}` : '키 연결하고 주문하기'}</button>
   </section>`;
