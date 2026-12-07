@@ -1,7 +1,7 @@
 # Coin Desk (예전 이름: 바이트데스크)
 
-바이비트 코인 선물 자동매매 PWA. 3.4.0(2026-12-06)에 이름을 바이트데스크 → **Coin Desk**로 바꿈 — 화면·알림·안내 글만. 안쪽 이름은 일부러 그대로: 앱 주소·저장소(`matkang/bytedesk`), 기기 저장소 `store.js DB 'bytedesk'`(바꾸면 기기 데이터 못 읽음), 오토 잠금 `bytedesk-engine`, 기기 연동 파일 `bytedesk-sync.json`, 실전 키 암호 salt `bytedesk-live-key-v1`(바꾸면 맡긴 키 못 풂), 크론 `bytedesk-*`, sw 캐시 접두 `bd-`. 바꾸기 전 백업: 태그 `v3.3.7`(main d852318) + `kv_backup` 2026-12-06. 앱 주소: https://matkang.github.io/bytedesk/ (GitHub Pages가 이 저장소 `main`의 맨 위를 그대로 내보냄)
-(2026-12-05까지는 matkang/goldbot 저장소의 `bytedesk/` 폴더였음 — 거기는 이제 새 주소 안내 페이지.)
+바이비트 코인 선물 자동매매 PWA. 3.4.0(2026-12-06)에 화면 이름을 바이트데스크 → **Coin Desk**로, 3.5.0(2026-12-07)에 **주소·저장소까지** 바꿈: 저장소 `matkang/coindesk`(예전 `matkang/bytedesk` — 깃허브가 옮겨 줌), 앱 주소 https://matkang.github.io/coindesk/ (GitHub Pages가 이 저장소 `main`의 맨 위를 그대로 내보냄), 크론 `coindesk-*`, sw 캐시 `cd-<버전>@<주소>`(주소마다 따로 — 예전 주소에 설치된 앱 저장본을 안 지움), 아이콘 픽셀 금화(Gold Desk 그림 느낌). 예전 주소(`/bytedesk/`)로 열면 `app.js movedCheck`가 새 주소 안내 띠(`#moved`), 예전 주소 파일이 404여도 sw가 저장본으로 엶. 같은 사이트(matkang.github.io)라 로그인·IDB·localStorage는 두 주소가 같이 씀. **일부러 안 바꾼 안쪽 이름**(바꾸면 오토·포지션·데이터가 흔들림): 기기 저장소 `store.js DB 'bytedesk'`(바꾸면 기기 데이터 못 읽음), 오토 잠금 `bytedesk-engine`(예전 주소 앱과 새 주소 앱이 같은 잠금을 써야 오토가 두 번 안 돎), 기기 연동 파일 `bytedesk-sync.json`, 실전 키 암호 salt `bytedesk-live-key-v1`(바꾸면 맡긴 키 못 풂), 함수 이름 `bd`(텔레그램 웹훅 주소). 서버 `core.ts`는 `REPOS = ['coindesk', 'bytedesk']` 차례로(server.json·jsDelivr·파일 목록). 바꾸기 전 백업: git 번들 + DB `backup_rename` 스키마(kv·live_key·app_secret·notify·cron_job, 2026-12-07) + 태그 `v3.4.12`.
+(2026-12-05까지는 matkang/goldbot 저장소의 `bytedesk/` 폴더였음 — 거기는 예전 주소 안내 페이지.)
 
 사용자는 "형". 대답·UI 문구·코드 주석은 모두 한국어로, 쉬운 말로 써요.
 
@@ -18,8 +18,8 @@
 
 ## 서버(Supabase, 무료 플랜)
 - 프로젝트 ref `ywpdwcnzkykbbqocgzew`(서울). Edge Function **`bd`**, `verify_jwt` = false(함수가 직접 로그인 확인).
-- 크론: `bytedesk-tick`(1분, 모의·오토·실전) · `bytedesk-watch-live`(15초, 실전 포지션 감시 → 텔레그램) · `bytedesk-watch`(서버 멈춤 알림) · `bytedesk-backup`(매일 03:07 KST).
-- 서버는 **앱 코드를 그대로** 씀: `core.ts`의 `loadCommit`이 `server.json` 커밋의 `js/*.js`를 jsDelivr(`gh/matkang/bytedesk@커밋`)에서 받아 `toFactory`로 실행(원격 동적 import는 Supabase에서 안 됨). 쓰기 전 가짜 봉으로 시험 계산(`smokeTest`), 실패하면 쓰던 코드 그대로.
+- 크론: `coindesk-tick`(1분, 모의·오토·실전) · `coindesk-watch-live`(15초, 실전 포지션 감시 → 텔레그램) · `coindesk-watch`(서버 멈춤 알림) · `coindesk-backup`(매일 03:07 KST). (3.5.0 전 이름 `bytedesk-*`)
+- 서버는 **앱 코드를 그대로** 씀: `core.ts`의 `loadCommit`이 `server.json` 커밋의 `js/*.js`를 jsDelivr(`gh/matkang/coindesk@커밋`, 안 되면 `bytedesk`)에서 받아 `toFactory`로 실행(원격 동적 import는 Supabase에서 안 됨). 쓰기 전 가짜 봉으로 시험 계산(`smokeTest`), 실패하면 쓰던 코드 그대로.
 - 새 버전 자동 되돌림: 1분 처리 5번 성공한 커밋 = `app_secret.good_commit`. 새 커밋에서 1분 처리가 **모두 오류로 5번 연속**이면 good_commit으로 되돌리고 `app_secret.bad_commit`에 기록 + 관리자 텔레그램. server.json에 다른(고친) 커밋을 올리면 다시 따라감.
 - 로그인: **Google**(Supabase Auth PKCE) + 예전 이메일 계정(형). `/bd/signup`은 닫힘. 처음 여는 사람은 첫 화면(동의 + Google로 시작 / 로그인 없이 이 기기에서만).
 - 자리: 가입 순서 앞의 N명(`app_secret.max_users`, 기본 20)만 서버 사용 · 맨 처음 계정 = 관리자. 계정 삭제 = act `deleteMe`.
@@ -50,7 +50,7 @@
 2. 테스트 → 커밋.
 3. 그 커밋 해시를 `server.json`에 적고 한 번 더 커밋 → push.
 4. `curl -s https://ywpdwcnzkykbbqocgzew.supabase.co/functions/v1/bd/health`에 새 `commit`이 보일 때까지 확인(5분 안). `backup`에 `saved x.y.z`(또는 `exists`)가 보이면 서버 버전 백업도 끝.
-5. 버전별 백업: GitHub Action이 `v<VERSION>` 태그·Release를 만들었는지 확인(`gh api repos/matkang/bytedesk/git/refs/tags/vx.y.z`).
+5. 버전별 백업: GitHub Action이 `v<VERSION>` 태그·Release를 만들었는지 확인(`gh api repos/matkang/coindesk/git/refs/tags/vx.y.z`).
 
 서버 코드(`server/*.ts`)를 바꿨을 땐 함수를 다시 배포해야 함:
 - Supabase MCP가 있으면 `deploy_edge_function`(name `bd`, entrypoint `index.ts`, `verify_jwt` false, 세 파일 전부).
@@ -64,7 +64,7 @@
 
 ## 테스트
 - 준비: `pip install playwright && playwright install chromium` · Node 18+ · Deno.
-- `cd tests && python3 full.py`(115개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리), `manual_ui.py`(회의 진입 설정(수동): 저장·최소 확신도·유효 시간·직접 배율·익절/손절 %·판정 바로 진입 옮김), `pro_ui.py`(프로 화면 켬/끔·날씨별 배율 저장·오토 설정과 나눔·레이더·거미줄 진입·폭풍 줄임·멀티 끔·뉴스 반영·BTC 뚜렷·분석 근거 창).
+- `cd tests && python3 full.py`(115개, 약 6분) — 앱 전반. 바꾼 곳에 맞는 파일도 같이: `auto.py`·`auto_both.py`(오토), `live_auto.py`(실전 오토), `office_gate.py`(회의 진입 기준·손실 브레이크·알림·풀기), `lock_ui.py`(오토 탭 잠금·다시 켜기), `endless_ui.py`(실행 시간 0 = 끄기 전까지 계속), `dupwarn_ui.py`(로그인 안 한 기기 실전 오토 겹침 경고), `srv_ui.py`(서버 실전 카드), `tg_ui.py`(텔레그램), `vault_ui.py`(키 동기화), `swipe_ui.py`(밀어서 화면 넘기기), `fit_test.py`(글자 맞춤), `sfx_test.py`(효과음), `sync_diet.py`(바뀐 칸만 받기), `login_ui.py`(첫 화면·Google 로그인·가이드·계정 삭제·자리), `moved_ui.py`(예전 주소 안내 띠·404면 저장본·주소별 캐시), `upd.py`(새 버전 자동 바꿈 — `/tmp/upd`에 앱 복사 후), `manual_ui.py`(회의 진입 설정(수동): 저장·최소 확신도·유효 시간·직접 배율·익절/손절 %·판정 바로 진입 옮김), `pro_ui.py`(프로 화면 켬/끔·날씨별 배율 저장·오토 설정과 나눔·레이더·거미줄 진입·폭풍 줄임·멀티 끔·뉴스 반영·BTC 뚜렷·분석 근거 창).
 - 단위: `node add_unit.mjs`, `node unit.mjs`, `node pro_unit.mjs`(폭풍 줄임·거미줄 계산·설정 옮기기·분석 근거·뉴스 점수), `node strict_unit.mjs`(BTC 뚜렷할 때만), `node adopt_unit.mjs`(오토가 이어받기).
 - 회의 백테스트: `node office_bt_fetch.mjs`(바이비트 과거 봉 → `tests/bt_data/`, 바이비트가 막힌 곳에선 못 받음) → `node office_bt.mjs [변형...]`(구간별 승률·손익비 비교). 회의 판정을 바꿀 땐 이걸로 예전과 비교(`LEV=30`·`LAST=30`·`BYSYM=1`·`BTCSPLIT=1` = BTC 흐름 같음·애매·반대로 나눔). 'BTC 흐름과 같은 방향만' 켬/끔: 회의는 `node office_bt.mjs base BTC끔 추가매수포함 추가매수+BTC끔`, 규칙 진입은 `node btc_align_bt.mjs`(앱 `backtest.simulate`, 형 오토 설정). 서버: `cd server && deno run -A live_test.ts`.
 - 각 테스트는 끝에 `총 N개 중 통과 M개`를 찍음. 새 기능엔 테스트를 같이 추가.

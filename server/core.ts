@@ -123,8 +123,16 @@ import * as paper0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db
 import * as engine0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/engine.js';
 import * as analysis0 from 'https://cdn.jsdelivr.net/gh/matkang/bytedesk@a27a7272db6a4c23c11dfd79ae78fb7eb56ecf0f/js/analysis.js';
 const M0 = { commit: BUNDLED, how: 'bundled', store: store0, state: state0, strategy: strategy0, bybit: bybit0, paper: paper0, engine: engine0, analysis: analysis0, market: bybit0.createMarket('live') };
+// 저장소 이름: 2026-12-07에 bytedesk → coindesk로 바꿈. 새 이름 먼저, 안 되면 예전 이름(깃허브가 옮겨 줌)
+export const REPOS = ['coindesk', 'bytedesk'];
 // 따라갈 커밋: GitHub Pages가 안 될 때를 대비해 GitHub 원본 주소도 봄
-const PIN_URLS = ['https://matkang.github.io/bytedesk/server.json', 'https://raw.githubusercontent.com/matkang/bytedesk/main/server.json'];
+const PIN_URLS = REPOS.flatMap((n) => [`https://matkang.github.io/${n}/server.json`, `https://raw.githubusercontent.com/matkang/${n}/main/server.json`]);
+// 저장소 이름을 차례로 바꿔 가며 받기(처음 되는 것)
+async function tryRepos<T>(f: (repo: string) => Promise<T>): Promise<T> {
+  let err: unknown = null;
+  for (const n of REPOS) { try { return await f(n); } catch (e) { err = e; } }
+  throw err;
+}
 const ORDER = ['ind', 'store', 'strategy', 'bybit', 'state', 'paper', 'analysis', 'engine'];
 
 // ES 모듈 글(import/export)을 함수로 바꿔 실행 — 앱 모듈은 단순한 꼴만 씀
@@ -138,12 +146,11 @@ export function toFactory(src: string) {
   return new Function('__req', body);
 }
 export async function loadCommit(commit: string) {
-  const base = `https://cdn.jsdelivr.net/gh/matkang/bytedesk@${commit}/js/`;
-  const srcs = await Promise.all(ORDER.map(async (n) => {
-    const r = await fetch(`${base}${n}.js`, { signal: AbortSignal.timeout(8000) });
+  const srcs = await tryRepos((repo) => Promise.all(ORDER.map(async (n) => {
+    const r = await fetch(`https://cdn.jsdelivr.net/gh/matkang/${repo}@${commit}/js/${n}.js`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error(`${n}.js ${r.status}`);
     return r.text();
-  }));
+  })));
   const reg: Record<string, any> = {};
   const req = (f: string) => { if (!reg[f]) throw new Error(`${f}.js 순서 문제`); return reg[f]; };
   ORDER.forEach((n, i) => { reg[n] = Object.freeze(toFactory(srcs[i])(req)); });
@@ -223,24 +230,29 @@ const TEXT_EXT = /\.(html|css|js|mjs|ts|json|md|webmanifest|txt|yml|yaml)$/i;
 const backedUp = new Set<string>();
 const bkFail: Record<string, number> = {};
 export let verBackup: { commit: string; result: string } | null = null;
-async function fileList(commit: string): Promise<string[]> {
-  try {
-    const r = await fetch(`https://data.jsdelivr.com/v1/packages/gh/matkang/bytedesk@${commit}?structure=flat`, { signal: AbortSignal.timeout(8000) });
-    if (r.ok) { const j = await r.json(); const fs = ((j && j.files) || []).map((f: any) => String(f.name || '').replace(/^\//, '')); if (fs.length) return fs; }
-  } catch { /* 깃허브 목록으로 */ }
-  const r = await fetch(`https://api.github.com/repos/matkang/bytedesk/git/trees/${commit}?recursive=1`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
-  if (!r.ok) throw new Error(`파일 목록을 못 받음 ${r.status}`);
-  return (((await r.json()).tree) || []).filter((t: any) => t.type === 'blob').map((t: any) => t.path);
+async function fileList(commit: string): Promise<{ repo: string; names: string[] }> {
+  for (const repo of REPOS) {
+    try {
+      const r = await fetch(`https://data.jsdelivr.com/v1/packages/gh/matkang/${repo}@${commit}?structure=flat`, { signal: AbortSignal.timeout(8000) });
+      if (r.ok) { const j = await r.json(); const fs = ((j && j.files) || []).map((f: any) => String(f.name || '').replace(/^\//, '')); if (fs.length) return { repo, names: fs }; }
+    } catch { /* 다음 이름 · 깃허브 목록으로 */ }
+  }
+  return tryRepos(async (repo) => {
+    const r = await fetch(`https://api.github.com/repos/matkang/${repo}/git/trees/${commit}?recursive=1`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`파일 목록을 못 받음 ${r.status}`);
+    return { repo, names: (((await r.json()).tree) || []).filter((t: any) => t.type === 'blob').map((t: any) => t.path) };
+  });
 }
 export async function backupVersion(commit: string) {
   if (backedUp.has(commit)) return 'known';
   const have = await rest(`/rest/v1/app_versions?commit=eq.${commit}&select=commit`);
   if (have && have.length) { backedUp.add(commit); return 'exists'; }
-  const names = (await fileList(commit)).filter((n) => TEXT_EXT.test(n) && !n.startsWith('tests/'));
+  const list = await fileList(commit);
+  const names = list.names.filter((n) => TEXT_EXT.test(n) && !n.startsWith('tests/'));
   if (!names.includes('js/app.js')) throw new Error('js/app.js가 없는 커밋');
   const files: Record<string, string> = {};
   await Promise.all(names.map(async (n) => {
-    const r = await fetch(`https://cdn.jsdelivr.net/gh/matkang/bytedesk@${commit}/${n}`, { signal: AbortSignal.timeout(10000) });
+    const r = await fetch(`https://cdn.jsdelivr.net/gh/matkang/${list.repo}@${commit}/${n}`, { signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(`${n} ${r.status}`);
     files[n] = await r.text();
   }));

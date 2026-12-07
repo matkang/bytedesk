@@ -1,5 +1,8 @@
 // 앱 파일만 캐시(오프라인에서도 열림). 바이비트 요청은 캐시하지 않는다.
-const VERSION = 'bd-3.4.12';
+const VERSION = 'cd-3.5.0';
+// 캐시 이름에 주소(예: /coindesk/)를 붙임 — 예전 주소(/bytedesk/)에 설치된 앱의 저장본을 새 주소 앱이 지우지 않게
+const SCOPE = new URL(self.registration.scope).pathname;
+const CACHE = `${VERSION}@${SCOPE}`;
 const ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest',
   './js/app.js', './js/state.js', './js/store.js', './js/bybit.js', './js/engine.js', './js/actions.js',
@@ -9,11 +12,11 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('bd-') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('cd-') && k.endsWith(`@${SCOPE}`) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('message', (e) => { if (e.data === 'skip') self.skipWaiting(); });
@@ -28,7 +31,9 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(req).then((r) => {
       // 주소 뒤 ?…(Google 로그인에서 돌아올 때 code 등)는 저장 안 함 — 매번 새 저장본이 쌓이지 않게
-      if (r.ok && !url.search) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
+      if (r.ok && !url.search) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+      // 서버에 파일이 없으면(404 — 예: 주소가 바뀐 뒤 예전 주소) 저장본으로 열림 → 앱 안에서 새 주소 안내
+      if (r.status === 404) return caches.match(e.request, { ignoreSearch: true }).then((m) => m || (e.request.mode === 'navigate' ? caches.match('./index.html') : null)).then((m) => m || r);
       return r;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((m) => m || caches.match('./index.html'))),
   );

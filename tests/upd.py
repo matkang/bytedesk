@@ -7,7 +7,7 @@ socketserver.TCPServer.allow_reuse_address=True
 srv=socketserver.TCPServer(('127.0.0.1',8134),functools.partial(Q,directory='/tmp/upd')); threading.Thread(target=srv.serve_forever,daemon=True).start()
 m=Mock()
 def bump(v):
-    for f,pat,rep in [('/tmp/upd/js/app.js',r"const VERSION = '[^']+';",f"const VERSION = '{v}';"),('/tmp/upd/sw.js',r"const VERSION = 'bd-[^']+';",f"const VERSION = 'bd-{v}';")]:
+    for f,pat,rep in [('/tmp/upd/js/app.js',r"const VERSION = '[^']+';",f"const VERSION = '{v}';"),('/tmp/upd/sw.js',r"const VERSION = 'cd-[^']+';",f"const VERSION = 'cd-{v}';")]:
         s=open(f).read(); open(f,'w').write(re.sub(pat,rep,s))
 with sync_playwright() as pw:
     for eng in ['chromium','webkit']:
