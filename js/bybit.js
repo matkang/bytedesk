@@ -108,6 +108,15 @@ export function createMarket(envKey) {
       const r = await publicGet(base, '/v5/market/open-interest', { category: 'linear', symbol, intervalTime: '1h', limit: '25' });
       return r.list.map((x) => ({ t: +x.timestamp, oi: +x.openInterest })).reverse();
     },
+    // 회의 백테스트용 과거 기록(endTime 이전, 오래된 → 최신)
+    async oiHistory(symbol, endTime) {
+      const r = await publicGet(base, '/v5/market/open-interest', { category: 'linear', symbol, intervalTime: '1h', limit: '200', endTime: String(endTime) });
+      return r.list.map((x) => ({ t: +x.timestamp, oi: +x.openInterest })).reverse();
+    },
+    async ratioHistory(symbol, endTime) {
+      const r = await publicGet(base, '/v5/market/account-ratio', { category: 'linear', symbol, period: '1h', limit: '500', endTime: String(endTime) });
+      return r.list.map((x) => ({ t: +x.timestamp, buy: +x.buyRatio, sell: +x.sellRatio })).reverse();
+    },
     async accountRatio(symbol) {
       const r = await publicGet(base, '/v5/market/account-ratio', { category: 'linear', symbol, period: '1h', limit: '24' });
       return r.list.map((x) => ({ t: +x.timestamp, buy: +x.buyRatio, sell: +x.sellRatio })).reverse();

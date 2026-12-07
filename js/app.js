@@ -11,6 +11,7 @@ import * as engine from './engine.js';
 import * as paper from './paper.js';
 import * as sync from './sync.js';
 import * as bt from './backtest.js';
+import * as obt from './officebt.js';
 import * as cw from './closewatch.js';
 import * as cloud from './cloud.js';
 import * as kv from './keyvault.js';
@@ -22,7 +23,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.6.4';
+const VERSION = '3.6.5';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1918,10 +1919,12 @@ const RENDER = {
       <label class="field"><span>시작 금액</span><input type="number" id="bt-start" value="${B.start}" min="100" step="100" inputmode="decimal"><em>USDT</em></label>
       <p class="dim small">지금 오토 설정: ${autoSummary(a)}</p>
       ${B.tf === '5' ? '<p class="dim small">5분봉은 데이터가 많아 폰 메모리를 생각해 6개월까지만 돼요.</p>' : ''}
-      <p class="dim small">오토 모드의 지표 신호 규칙으로 돌려요. 회의 판정은 과거의 롱숏 비율·공포탐욕 같은 자료가 없어 백테스트할 수 없어요.</p>
+      <p class="dim small">'백테스트 실행'·'설정 비교'는 오토 모드의 지표 신호 규칙으로 돌려요. 회의 진입은 아래 '회의 진입 백테스트'로 따로 봐요.</p>
       <p class="dim small">계산은 보수적으로 해요: 한 봉 안에서 익절·손절이 둘 다 닿으면 1분봉으로 실제 순서 확인(같은 1분 안이면 손절로) · 수수료 0.055% 양쪽 · 실제 펀딩비 기록 · 청산 = 증거금 전부 잃음.</p>
       <div class="row2"><button type="button" class="btn primary" data-act="btrun" ${B.busy ? 'disabled' : ''}>백테스트 실행</button><button type="button" class="btn" data-act="btcmp" ${B.busy ? 'disabled' : ''}>설정 10가지 비교</button></div>
       <button type="button" class="btn primary big" data-act="btrules" ${B.busy ? 'disabled' : ''}>진입 규칙 7가지 비교</button>
+      <button type="button" class="btn primary big" data-act="btoffice" ${B.busy ? 'disabled' : ''}>🏢 회의 진입 백테스트</button>
+      <p class="dim small">회의 진입 백테스트: 오토가 회의로 진입하는 걸 과거 차트로 다시 해 봐요 — 회의 주기마다 그때까지의 봉·OI·롱숏 비율·공포탐욕으로 회의 판정을 열고, 지금 오토 설정(확신도 기준·연속 판정·BTC 흐름·회의 추가 매수·익절 거리)대로 진입해요. 판정 손절·목표에서 닫아요. 5분봉 기준이고 최대 6개월(판정을 하나하나 다시 해서 1개월에 1분쯤 걸려요). 과거 뉴스는 없어서 '뉴스 반영'은 빼요. 진입 기준을 바꾼 설정 몇 가지도 같이 비교해요.</p>
       <p class="dim small">진입 규칙 비교: 같은 조건(10배 · 물타기 없음 · 변동성(ATR)에 맞춘 손절·익절 · 한 번 손절에 잔고 1%만 잃게)에서 진입 규칙만 바꿔 봐요 — RSI+밴드, +1시간 추세, 돌파 20봉/55봉, 눌림목.</p>
       <p class="dim" id="bt-prog">${esc(B.prog || '')}</p></section>
       <div id="bt-out"></div>`;
@@ -1934,9 +1937,10 @@ const RENDER = {
       if (t.dataset.bsym) { const c = t.dataset.bsym; B.syms = B.syms.includes(c) ? B.syms.filter((x) => x !== c) : [...B.syms, c]; t.classList.toggle('on', B.syms.includes(c)); return; }
       if (t.dataset.bv !== undefined) { B.view = { ...B.view, pick: Number(t.dataset.bv) }; renderBtOut(); const d = document.getElementById('bt-detail'); if (d && d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth' }); return; }
       if (t.dataset.bapply !== undefined) { await applyVariant(Number(t.dataset.bapply)); return; }
-      if (['btrun', 'btcmp', 'btrules'].includes(t.dataset.act)) {
+      if (['btrun', 'btcmp', 'btrules', 'btoffice'].includes(t.dataset.act)) {
         if (!B.syms.length) { toast('코인을 하나 이상 고르세요', true); return; }
         B.start = Math.max(100, Number($('#bt-start').value) || 10000);
+        if (t.dataset.act === 'btoffice') { await runOfficeBacktest(); return; }
         await runBacktest({ btrun: 'one', btcmp: 'settings', btrules: 'rules' }[t.dataset.act]);
       }
     };
@@ -2364,6 +2368,11 @@ function autoSummary(a, pro = S.settings.pro) {
   const dcaTxt = a.dca.filter((d) => d.sizePct > 0).map((d) => `${d.stage}차 ${d.sizePct}%`).join('·') || '없음';
   return `${rule} · ${lev} · 1차 ${a.firstPct}% · 익절 ${a.tpPct}% · 손절 ${a.slPct > 0 ? `${a.slPct}%` : '없음'} · 물타기 ${dcaTxt} · 자동 손절 ${a.autoSl ? `${a.slAfterStage}차 뒤` : '끔'}${a.skipWeak ? ' · 약한 신호 제외' : ''}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${(a.source || 'rule') !== 'rule' ? ` · 회의 확신 ${a.officeMinConf ?? 65}%↑${(a.officeRr ?? 2) !== 2 ? ` · 회의 익절 ×${a.officeRr}` : ''}${(a.officeConfirm ?? 1) > 1 ? `·${a.officeConfirm}번 연속` : ''}` : ''}`;
 }
+// 회의 진입 설정 한 줄 요약(회의 진입 백테스트)
+function officeSummary(a, pro = S.settings.pro) {
+  const add = Number.isFinite(a.addMax) ? a.addMax : 3;
+  return `회의 진입 · ${pro.on ? '프로(날씨별 배율)' : `${a.lev}배`} · 1차 ${a.firstPct}% · 확신도 ${a.officeMinConf ?? 65}%↑${(a.officeConfirm ?? 1) > 1 ? ` · ${a.officeConfirm}번 연속` : ''} · 익절 = 손절 거리×${a.officeRr ?? 2} · 추가 매수 ${add > 0 ? `최대 ${add}번(확신도 ${a.addMinConf ?? 75}%↑ ${a.addConfirm ?? 2}번 연속 · ${a.addGapMin ?? 15}분 간격)` : '끔'}${a.btcAlign !== false ? ' · BTC 흐름 따라' : ''}${pro.btcStrict ? ' · BTC 뚜렷할 때만' : ''}`;
+}
 // 큰 수익률은 짧게(+12,345% → +12,345%, 소수점 없음)
 const pctBig = (v) => `${signed(v, Math.abs(v) >= 1000 ? 0 : 1)}%`;
 function btProg(t) { btUi.prog = t; const p = document.getElementById('bt-prog'); if (p) p.textContent = t; }
@@ -2463,6 +2472,85 @@ async function runBacktest(mode) {
   }
 }
 
+// ── 회의 진입 백테스트: 5분·15분·1시간봉 + OI·롱숏 비율(1시간) + 공포·탐욕(하루) → 회의 판정을 다시 열어 오토 회의 진입 흉내 ──
+async function btSeries(sym, days) {
+  const k = `btoi:${sym}:${days}`;
+  if (btMem[k] && Date.now() - btMem[k].at < 6 * 3600e3) return btMem[k];
+  let d = null;
+  try { d = await store.get(k); } catch { /* 없음 */ }
+  if (!d || Date.now() - d.at > 6 * 3600e3) {
+    const to = Date.now(); const from = to - days * 86400e3;
+    let oi = []; let ls = [];
+    try { oi = await obt.downloadSeries((e) => S.market.oiHistory(sym, e), from, to); } catch { /* 없으면 OI 빼고 판정 */ }
+    try { ls = await obt.downloadSeries((e) => S.market.ratioHistory(sym, e), from, to); } catch { /* 없으면 롱숏 빼고 */ }
+    d = { at: Date.now(), oi, ls };
+    try { await store.set(k, d); } catch { /* 저장 공간 부족이면 이번만 */ }
+  }
+  btMem[k] = d;
+  return d;
+}
+async function btFng(days) {
+  try {
+    const r = await fetch(`https://api.alternative.me/fng/?limit=${Math.ceil(days) + 3}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const j = await r.json();
+    return (j.data || []).map((x) => ({ t: Number(x.timestamp) * 1000, value: Number(x.value), label: x.value_classification })).filter((x) => x.t > 0).sort((a, b) => a.t - b.t);
+  } catch { return null; } // 못 받으면 공포·탐욕 빼고 판정
+}
+async function runOfficeBacktest() {
+  const B = btUi;
+  B.busy = true; B.view = null; RENDER.backtest();
+  try {
+    const days = Math.min(B.days, 180);
+    if (days < B.days) toast('회의 진입 백테스트는 6개월까지만 돼요 — 6개월로 돌려요');
+    const fromT = Date.now() - days * 86400e3;
+    const raw = {}; const data = {};
+    for (const [i, sym] of B.syms.entries()) {
+      const k5 = await btData(sym, '5', days + 2, i, B.syms.length);
+      const k15 = await btData(sym, '15', days + 4, i, B.syms.length);
+      const k60 = await btData(sym, '60', days + 14, i, B.syms.length);
+      if (k5.bars.length < 400 || k60.bars.length < 300) { toast(`${short(sym)} 과거 차트가 너무 짧아 빼요`); continue; }
+      btProg(`OI·롱숏 비율 기록 받는 중 ${short(sym)} (${i + 1}/${B.syms.length})`);
+      const se = await btSeries(sym, days + 2);
+      raw[sym] = { k5: k5.bars, k15: k15.bars, k60: k60.bars, oi: se.oi, ls: se.ls, fr: k5.fund };
+      btProg(`지표 계산 중 ${short(sym)}…`); await tick0();
+      data[sym] = { bars: k5.bars, fund: k5.fund, P: bt.prepare(k5.bars, '5'), inst: await S.market.instrument(sym) };
+    }
+    if (!Object.keys(data).length) throw new Error('돌릴 차트가 없어요');
+    const btc15 = raw.BTCUSDT ? raw.BTCUSDT.k15 : (await btData('BTCUSDT', '15', days + 4, 0, 1)).bars; // BTC 15분 흐름(BTC를 안 골라도)
+    btProg('공포·탐욕 기록 받는 중…');
+    const fng = await btFng(days + 2);
+    const base = S.settings.auto;
+    const pro = S.settings.pro;
+    const t0 = Date.now();
+    const v = await obt.officeVerdicts(raw, base, { from: fromT, btc15, fng, pause: tick0,
+      onProg: (f) => { const el = (Date.now() - t0) / 1000; btProg(`회의 판정 다시 여는 중 ${Math.round(f * 100)}%${f > 0.05 ? ` · 남은 시간 약 ${Math.max(1, Math.round((el / f - el) / 60 * 10) / 10)}분` : ''}`); } });
+    const list = obt.officeVariants(base);
+    const runs = [];
+    const fine = await btFine(Object.keys(data), '5');
+    for (const [i, x] of list.entries()) {
+      btProg(`시뮬레이션 ${i + 1}/${list.length} — ${x.name}`); await tick0();
+      const opt = { start: B.start, tf: '5', fine, from: fromT, office: obt.officeOpt(x.cfg, pro, v) };
+      let r = bt.simulate(data, x.cfg, pro, opt);
+      for (let pass = 0; pass < 6 && r.ambig.length; pass += 1) {
+        await btFetchFine(r.ambig, '5', fine, `${x.name} · `);
+        r = bt.simulate(data, x.cfg, pro, opt);
+      }
+      runs.push({ ...x, office: true, r });
+    }
+    const all = Object.values(data).map((d) => d.bars);
+    const to = Math.max(...all.map((b) => b[b.length - 1].t));
+    B.view = { runs, pick: 0, tf: '5', days, syms: Object.keys(data), from: fromT, to, office: true, every: obt.officeEvery(base) };
+    const n = Object.values(v).reduce((a, arr) => a + arr.filter((y) => y !== undefined).length, 0);
+    btProg(`끝 — ${new Date(fromT).toLocaleDateString('ko-KR')} ~ ${new Date(to).toLocaleDateString('ko-KR')} · ${Object.keys(data).map(short).join('·')} · 회의 ${n.toLocaleString()}번 다시 열어 봄${fng ? '' : ' · 공포·탐욕 기록은 못 받아 빼고'}`);
+  } catch (e) {
+    btProg(`실패: ${bybit.explain(e)}`);
+    toast(bybit.explain(e), true);
+  } finally {
+    B.busy = false;
+    RENDER.backtest();
+  }
+}
+
 function renderBtOut() {
   const V = btUi.view;
   const out = document.getElementById('bt-out');
@@ -2486,7 +2574,7 @@ function renderBtOut() {
   const curTf = S.settings.auto.tf || '5';
   html += `<section class="card" id="bt-detail"><div class="card-h"><b>${esc(x.name)}</b><span class="tag">${TF_NAME[V.tf]} · ${V.days >= 365 ? `${V.days / 365}년` : `${V.days / 30}개월`}</span></div>
     ${x.desc ? `<p class="dim small">${esc(x.desc)}</p>` : ''}
-    ${x.name === '지금 설정' ? `<p class="dim small">${autoSummary(x.cfg)}</p>` : ''}
+    ${x.name === '지금 설정' ? `<p class="dim small">${x.office ? officeSummary(x.cfg) : autoSummary(x.cfg)}</p>` : ''}
     ${r.broke ? '<p class="warn">잔고가 거의 0이 돼서 중간에 멈췄어요.</p>' : ''}
     <div class="stat3 bt4"><div><small>수익률</small>${pc(r.ret)}</div><div><small>승률</small><b>${r.rate.toFixed(1)}%</b></div><div><small>최대 낙폭</small><b class="down">-${(r.mdd * 100).toFixed(1)}%</b></div><div><small>거래</small><b>${r.n}회</b></div></div>
     <canvas id="bt-curve" class="bt-curve"></canvas>
@@ -2499,7 +2587,7 @@ function renderBtOut() {
       <span>펀딩비</span><b class="${r.funding >= 0 ? 'up' : 'down'}">${signed(r.funding)}</b>
       <span>손절 / 청산</span><b>${r.sls} / <i class="${r.liqs ? 'down' : ''}">${r.liqs}</i></b>
       <span>최장 연패</span><b>${r.worstStreak}번</b>
-      <span>물타기 단계별 거래</span><b>${r.stages.map((n, i) => `${i + 1}차 ${n}`).join(' · ')}</b>
+      ${x.office ? `<span>회의 추가 매수한 거래</span><b>${r.trades.filter((t) => t.adds).length}회 · 추가 매수 ${r.trades.reduce((a, t) => a + (t.adds || 0), 0)}번</b>` : `<span>물타기 단계별 거래</span><b>${r.stages.map((n, i) => `${i + 1}차 ${n}`).join(' · ')}</b>`}
       <span>한 봉에 익절·손절 겹침</span><b>${r.fineUsed + r.guessed}번 → 1분봉 확인 ${r.fineUsed}${r.guessed ? ` · 확인 못 함 ${r.guessed}(손절로 봄)` : ''}</b>
       <span>가장 큰 손실</span><b>${r.worstTrade ? `<i class="down">${signed(r.worstTrade.pnl)}</i> ${short(r.worstTrade.sym)} ${r.worstTrade.reason}` : '-'}</b>
     </div></section>
@@ -2518,9 +2606,9 @@ function renderBtOut() {
     <section class="card"><div class="card-h"><b>월별 수익률</b></div>
       ${r.monthly.map((m) => `<div class="bt-mon"><span>${m.k}</span><i><em class="${m.ret >= 0 ? 'pos' : 'neg'}" data-w="${Math.max(2, (Math.abs(m.ret) / maxM) * 100).toFixed(0)}"></em></i><b class="${m.ret >= 0 ? 'up' : 'down'}">${signed(m.ret, 1)}%</b></div>`).join('')}
     </section>
-    ${x.name !== '지금 설정' || V.tf !== curTf ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">이 설정을 오토 모드에 쓰기${V.tf !== curTf ? ` (${TF_NAME[V.tf]}으로)` : ''}</button>` : ''}
+    ${x.office ? (x.name !== '지금 설정' ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">이 회의 설정을 오토 모드에 쓰기</button>` : '') : x.name !== '지금 설정' || V.tf !== curTf ? `<button type="button" class="btn primary big" data-bapply="${V.pick}">이 설정을 오토 모드에 쓰기${V.tf !== curTf ? ` (${TF_NAME[V.tf]}으로)` : ''}</button>` : ''}
     <details class="card"><summary><b>거래 목록 (최근 100개)</b></summary>
-      <div class="bt-list">${r.trades.slice(-100).reverse().map((t) => `<div><span>${new Date(t.openT).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><span>${short(t.sym)} ${t.side === 'long' ? '롱' : '숏'} ${t.stage}차</span><span>${t.reason}</span><b class="${t.pnl >= 0 ? 'up' : 'down'}">${signed(t.pnl)} (${signed(t.roe, 0)}%)</b></div>`).join('')}</div>
+      <div class="bt-list">${r.trades.slice(-100).reverse().map((t) => `<div><span>${new Date(t.openT).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><span>${short(t.sym)} ${t.side === 'long' ? '롱' : '숏'} ${t.src === 'office' ? `회의${t.adds ? `+${t.adds}` : ''}` : `${t.stage}차`}</span><span>${t.reason}</span><b class="${t.pnl >= 0 ? 'up' : 'down'}">${signed(t.pnl)} (${signed(t.roe, 0)}%)</b></div>`).join('')}</div>
     </details>`;
   out.innerHTML = html;
   out.querySelectorAll('[data-w]').forEach((e) => { e.style.width = `${e.dataset.w}%`; }); // CSP: 인라인 style 대신 스크립트로
@@ -2555,6 +2643,18 @@ function drawBtCurve(r) {
 async function applyVariant(i) {
   const V = btUi.view;
   const v = V.runs[i];
+  if (v.office) { // 회의 진입 설정만 바꿈(규칙·봉·진입 방식은 그대로)
+    const lines = [`'${v.name}' — ${v.desc || ''}`, '오토 설정의 회의 진입 값만 바꿔요(진입 방식·봉·규칙은 그대로).'];
+    if ((S.settings.auto.source || 'rule') === 'rule') lines.push('지금 진입 방식이 "지표 규칙"이라 회의 진입을 켜야 쓰여요.');
+    if (S.run && S.run.on) lines.push('오토 모드가 켜져 있으면 다음 판단부터 적용돼요. 이미 열린 포지션은 그대로예요.');
+    lines.push('과거에 좋았다고 앞으로도 좋다는 보장은 없어요.');
+    if (!(await confirmSheet('이 회의 설정 쓰기', lines, '적용'))) return;
+    S.settings = { ...S.settings, auto: { ...S.settings.auto, ...v.set } };
+    await saveSettings();
+    toast('오토 회의 설정을 바꿨어요');
+    RENDER.backtest();
+    return;
+  }
   const tf = V.tf;
   const lines = [`'${v.name}' 설정을 오토 모드에 넣어요.`];
   if (tf !== (S.settings.auto.tf || '5')) lines.push(`판단하는 봉도 ${TF_NAME[tf]}으로 바꿔요(백테스트와 같게).`);

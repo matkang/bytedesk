@@ -1,0 +1,70 @@
+// 회의 진입 백테스트(backtest.simulate office 옵션) 단위 시험 — node obt_unit.mjs
+import * as bt from '../js/backtest.js';
+import { officeOpt, officeVariants, officeEvery, downloadSeries } from '../js/officebt.js';
+import { DEFAULTS } from '../js/strategy.js';
+
+let n = 0, ok = 0;
+const check = (name, c, d = '') => { n++; if (c) ok++; console.log(`${c ? 'PASS' : 'FAIL'} ${name}${d ? `  — ${d}` : ''}`); };
+const T0 = Date.UTC(2026, 0, 1);
+// 평평한 봉 400개(가격 100) — path로 특정 봉의 고가·저가를 바꿈
+function bars(path = {}) {
+  return Array.from({ length: 400 }, (_, i) => { const p = path[i] || {}; return { t: T0 + i * 300e3, o: 100, h: p.h ?? 100.05, l: p.l ?? 99.95, c: p.c ?? 100, v: 1 }; });
+}
+const inst = { step: 0.001, minQty: 0.001, minNotional: 5, maxQty: 1e9, maxLev: 100, tick: 0.01 };
+const cfg = { ...DEFAULTS.auto, lev: 10, firstPct: 10, officeMinConf: 65, officeConfirm: 1, officeRr: 2, addMax: 3, addGapMin: 15, addMinConf: 75, addConfirm: 2, btcAlign: true };
+const pro = { ...DEFAULTS.pro, on: false };
+function run(b, v, c = cfg, p = pro) {
+  const data = { ETHUSDT: { bars: b, fund: [], P: bt.prepare(b, '5'), inst } };
+  return bt.simulate(data, c, p, { tf: '5', from: T0, office: officeOpt(c, p, { ETHUSDT: v }) });
+}
+const V = (o) => { const a = new Array(400); for (const [i, x] of Object.entries(o)) a[i] = x; return a; };
+const L = (conf, extra = {}) => ({ side: 'long', conf, slD: 0.01, mkt: 'up', ...extra });
+
+// 1) 확신도 70 롱 판정 → 100에 진입, 손절 99 · 익절 102(손절 거리 1% × 2) → 102 닿으면 익절
+let r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70) }));
+check('U1 회의 판정으로 진입 · 판정 손절 거리×2에서 익절', r.n === 1 && r.trades[0].reason === '익절' && Math.abs(r.trades[0].exit - 102) < 1e-9 && r.trades[0].src === 'office', JSON.stringify(r.trades[0] && { reason: r.trades[0].reason, exit: r.trades[0].exit }));
+r = run(bars({ 20: { l: 98.9 } }), V({ 10: L(70) }));
+check('U2 손절 99에서 손절', r.n === 1 && r.trades[0].reason === '손절' && Math.abs(r.trades[0].exit - 99) < 1e-9);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(60) }));
+check('U3 확신도 기준(65) 밑이면 진입 안 함', r.n === 0);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70) }), { ...cfg, officeConfirm: 2 });
+check('U4 2번 연속 기준: 한 번이면 진입 안 함', r.n === 0);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70), 11: L(70) }), { ...cfg, officeConfirm: 2 });
+check('U5 2번 연속 같은 방향이면 두 번째에 진입', r.n === 1 && r.trades[0].openT === T0 + 12 * 300e3);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70), 11: null, 12: L(70) }), { ...cfg, officeConfirm: 2 });
+check('U6 사이에 관망이 끼면 다시 셈', r.n === 0);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70, { mkt: 'down' }) }));
+check('U7 BTC 흐름 반대면 건너뜀', r.n === 0);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70, { mkt: 'down' }) }), { ...cfg, btcAlign: false });
+check('U8 BTC 흐름 안 보면 진입', r.n === 1);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: L(70, { mkt: null }) }), cfg, { ...pro, btcStrict: true });
+check('U9 프로 BTC 뚜렷할 때만: 흐름 애매하면 건너뜀', r.n === 0);
+r = run(bars({ 20: { h: 102.5 } }), V({ 10: { ...L(70), side: 'short' } }), { ...cfg, btcAlign: false });
+check('U10 숏 판정: 익절 98 · 102 닿으면 손절(101)', r.n === 1 && r.trades[0].side === 'short' && r.trades[0].reason === '손절');
+// 추가 매수: 간격 3봉(15분) 뒤 확신도 75↑ 같은 방향 2번 연속 → 추가, 손절·익절은 새 판정 기준으로
+const addPath = { 13: { c: 99.6, l: 99.5 }, 14: { c: 99.6, l: 99.5 }, 15: { c: 99.6, l: 99.5 }, 30: { h: 101.7 } };
+r = run(bars(addPath), V({ 10: L(70), 14: L(80), 15: L(80) }));
+const t = r.trades[0];
+check('U11 회의 추가 매수(2번 연속 · 확신도 75↑) 후 새 판정 익절에서 닫힘', r.n === 1 && t.adds === 1 && t.reason === '익절' && Math.abs(t.exit - 99.6 * 1.02) < 1e-6, JSON.stringify(t && { adds: t.adds, reason: t.reason, exit: t.exit, avg: t.avg }));
+r = run(bars(addPath), V({ 10: L(70), 14: L(80), 15: L(80) }), { ...cfg, addMax: 0 });
+check('U12 추가 매수 끔이면 첫 진입 익절(102)까지 기다림', r.trades[0].adds === 0 && r.trades[0].reason === '기간 끝');
+r = run(bars(addPath), V({ 10: L(70), 11: L(80), 12: L(80) }));
+check('U13 간격(15분) 안의 판정은 추가 안 함', r.trades[0].adds === 0);
+r = run(bars(addPath), V({ 10: L(70), 14: L(70), 15: L(70) }));
+check('U14 추가 매수 확신도(75) 밑이면 추가 안 함', r.trades[0].adds === 0);
+// 회의 진입은 물타기(규칙 dca) 안 함
+r = run(bars({ 15: { c: 97, l: 96.9 }, 16: { c: 97 } }), V({ 10: { ...L(70), slD: 0.05 } }));
+check('U15 회의 포지션엔 규칙 물타기 없음', r.trades[0].stage === 1);
+// 규칙 백테스트는 그대로(office 없으면 src rule)
+const b2 = bars();
+const r2 = bt.simulate({ ETHUSDT: { bars: b2, fund: [], P: bt.prepare(b2, '5'), inst } }, cfg, pro, { tf: '5', from: T0 });
+check('U16 office 없으면 예전 규칙 백테스트(회의 진입 없음)', r2.trades.every((x) => x.src === 'rule'));
+// 도우미
+check('U17 회의 주기: 회의만=오토 봉, 규칙+회의=회의 주기(1분은 5분으로)', officeEvery({ source: 'office', tf: '15' }) === 3 && officeEvery({ source: 'both', officeTf: '1', tf: '60' }) === 1 && officeEvery({ source: 'both', officeTf: '60' }) === 12);
+const vs = officeVariants({ ...cfg, officeRr: 1.5 });
+check('U18 비교 설정: 지금 설정과 같은 값은 뺌', vs[0].name === '지금 설정' && !vs.some((x) => x.name === '익절 거리 1.5배') && vs.some((x) => x.name === '추가 매수 끔'));
+const pages = [[{ t: 5 }, { t: 6 }], [{ t: 3 }, { t: 4 }], [{ t: 1 }, { t: 2 }]];
+let k = 0;
+const ser = await downloadSeries(async () => pages[k++] || [], 2, 10);
+check('U19 기록 거꾸로 이어 받기', JSON.stringify(ser.map((x) => x.t)) === '[2,3,4,5,6]', JSON.stringify(ser));
+console.log(`총 ${n}개 중 통과 ${ok}개`);

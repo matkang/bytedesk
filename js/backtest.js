@@ -136,7 +136,9 @@ const floorStep = (q, step) => Math.floor(q / step + 1e-9) * step;
 // ── 시뮬레이션 ────────────────────────────────────────────────
 // data: { sym: { bars, P, fund, inst } }  cfg = 오토 설정, pro = 프로 모드 설정
 // from: 이 시각부터 매매(그 앞 봉은 지표 준비용으로만 씀)
-export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = signalAt, fine = null, from = 0 } = {}) {
+// office: 회의 진입 백테스트(officebt.officeVerdicts 결과) — 있으면 새 진입은 회의 판정으로만, 회의 포지션은 판정 손절·목표 고정 + 회의 추가 매수
+//   { v: { sym: 판정 배열(봉 자리마다) }, minConf, confirm, rr, btcAlign, strict, addMax, addGap(봉 수), addMinConf, addConfirm, addSpeed }
+export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = signalAt, fine = null, from = 0, office = null } = {}) {
   const syms = Object.keys(data);
   const ms = TF_MS[tf];
   const times = [...new Set(syms.flatMap((s) => data[s].bars.map((b) => b.t)))].filter((t) => t >= from).sort((a, b) => a - b);
@@ -160,6 +162,13 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
   let fineUsed = 0;        // 1분봉으로 순서를 확인한 봉
   let guessed = 0;         // 1분봉이 없어 손절로 본 봉
   const lastClose = {};
+  const ovote = {};          // 회의 첫 진입: 같은 방향 판정 연달아 센 것
+  // BTC 15분 흐름 확인(오토 againstMarket과 같음): 프로 'BTC 뚜렷할 때만'은 새 진입만, 'BTC 흐름과 같은 방향만'은 진입·추가 매수 둘 다
+  const btcBlock = (mkt, side, entry) => {
+    const same = !!mkt && (mkt === 'up') === (side === 'long');
+    if (office.strict && entry && !same) return true;
+    return !(office.btcAlign === false || !mkt || same);
+  };
   const used = () => Object.values(pos).reduce((a, p) => a + (p.size * p.avg) / p.lev, 0);
   const avail = () => Math.max(0, balance - used());
 
@@ -184,7 +193,7 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
     balance += pnl;
     p.realized += pnl;
     trades.push({
-      sym, side: p.side, openT: p.openT, closeT: t, entry: p.first, avg: p.avg, exit: px, stage: p.stage, lev: p.lev,
+      src: p.src || 'rule', adds: p.adds || 0, sym, side: p.side, openT: p.openT, closeT: t, entry: p.first, avg: p.avg, exit: px, stage: p.stage, lev: p.lev,
       pnl: p.realized, roe: (p.realized / p.maxMargin) * 100, reason, fee: p.fee, fund: p.fund, margin: p.maxMargin, regime: p.regime || null,
     });
     delete pos[sym];
@@ -253,8 +262,33 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
       }
       p = pos[sym];
 
-      // 봉 종가: 물타기 판단
-      if (p) {
+      // 봉 종가: 회의 포지션 = 회의 추가 매수(같은 방향 판정이 연달아 · 확신도 충분 · 간격 · 목표 60% 전 · BTC 흐름) → 새 판정 손절·목표로 다시
+      if (p && p.src === 'office') {
+        const v = office.v[sym] ? office.v[sym][i] : undefined;
+        // 추가 진입 속도 조절(프로): BTC 흐름이 이 포지션과 같은 방향이면 간격 절반
+        const fast = office.addSpeed && v && v.mkt === (p.side === 'long' ? 'up' : 'down');
+        const gap = fast ? office.addGap / 2 : office.addGap;
+        if (office.addMax > 0 && p.adds < office.addMax && i - p.lastAddI >= gap && v !== undefined) {
+          const agree = !!(v && v.side === p.side && v.conf >= office.addMinConf);
+          p.vote = agree ? (p.vote || 0) + 1 : 0;
+          const prog = p.tp && p.tp !== p.avg ? (b.c - p.avg) / (p.tp - p.avg) : 0;
+          if (agree && p.vote >= office.addConfirm && prog < 0.6 && !btcBlock(v.mkt, p.side, false)) {
+            p.vote = 0;
+            const margin = avail() * 0.95 * cfg.firstPct / 100;
+            const qty = Math.min(floorStep((margin * p.lev) / b.c, D.inst.step), D.inst.maxQty);
+            if (qty >= Math.max(D.inst.minQty, D.inst.minNotional / b.c)) {
+              const fee = qty * b.c * FEE;
+              fees += fee; balance -= fee; p.realized -= fee; p.fee += fee;
+              p.avg = (p.avg * p.size + b.c * qty) / (p.size + qty);
+              p.size += qty;
+              p.maxMargin = Math.max(p.maxMargin, (p.size * p.avg) / p.lev);
+              const dir = p.side === 'long' ? 1 : -1;
+              p.sl = b.c * (1 - dir * v.slD); p.tp = b.c * (1 + dir * v.slD * office.rr);
+            }
+            p.adds += 1; p.lastAddI = i;
+          }
+        }
+      } else if (p) {
         const next = cfg.exit === 'atr' ? null : cfg.dca.find((d) => d.stage === p.stage + 1);
         if (next) {
           const dir = p.side === 'long' ? 1 : -1;
@@ -278,6 +312,31 @@ export function simulate(data, cfg, pro, { start = 10000, tf = '15', signalFn = 
             p.stage = next.stage;
             p.tp = tpPrice(p.avg, p.side, p.lev, cfg.tpPct);
             p.sl = slFor(p);
+          }
+        }
+      } else if (!exited && office) {
+        // 새 진입(회의): 확신도 기준 · 같은 방향 판정 연달아 · BTC 흐름 → 판정 손절 거리 그대로, 익절 = 손절 거리 × 익절 거리(officeRr)
+        const v = office.v[sym] ? office.v[sym][i] : undefined;
+        if (v !== undefined) {
+          if (!v || v.conf < office.minConf) delete ovote[sym];
+          else {
+            const n = ovote[sym] && ovote[sym].side === v.side ? ovote[sym].n + 1 : 1;
+            ovote[sym] = { side: v.side, n };
+            if (n >= office.confirm && !btcBlock(v.mkt, v.side, true)) {
+              const tier = D.P.tier[i];
+              const lev = Math.min(pro.on ? (pro.levByWeather[tier] || cfg.lev) : cfg.lev, D.inst.maxLev);
+              const margin = avail() * cfg.firstPct / 100; // 회의 진입은 폭풍이어도 1차 비중 그대로(오토와 같음)
+              const qty = Math.min(floorStep((margin * lev) / b.c, D.inst.step), D.inst.maxQty);
+              if (qty < Math.max(D.inst.minQty, D.inst.minNotional / b.c)) skipped += 1;
+              else {
+                const fee = qty * b.c * FEE;
+                fees += fee; balance -= fee;
+                const dir = v.side === 'long' ? 1 : -1;
+                pos[sym] = { src: 'office', adds: 0, lastAddI: i, vote: 0, conf: v.conf, regime: D.P.regime ? D.P.regime[i] : null, side: v.side, size: qty, avg: b.c, first: b.c, lev, stage: 1, openT: b.t + ms, realized: -fee, fee, fund: 0, maxMargin: (qty * b.c) / lev,
+                  sl: b.c * (1 - dir * v.slD), tp: b.c * (1 + dir * v.slD * office.rr) };
+                delete ovote[sym];
+              }
+            }
           }
         }
       } else if (!exited) {
