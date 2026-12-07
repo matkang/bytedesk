@@ -275,8 +275,9 @@ export async function watchLive(uid: string, M: any, client: any, positions?: an
   return { busy: true };
 }
 
-// 매일 아침 9시(한국 시간) '어제 성적' 텔레그램 — 모의·실전 같은 모양:
-//   [모의]/[실전] 거래 N회 · 승 W 패 L (승률) · 손익
+// 매일 아침 9시(한국 시간) '어제 성적' 텔레그램 — 모의·실전 따로 한 통씩, 같은 모양:
+//   📊 [모의]/[실전] 어제(MM/DD) 성적
+//   거래 N회 · 승 W 패 L (승률) · 손익
 //   잔고 · 열린 포지션 · 오토 켜짐/꺼짐
 // 실전 칸은 서버에 실전 키가 있거나 어제 실전 거래가 있을 때만. 잔고는 모의의 잔고와 같은 뜻(평가 손익 빼고 USDT)
 const dayLine = (rs: any[]) => {
@@ -287,13 +288,11 @@ const dayLine = (rs: any[]) => {
 };
 type DayPart = { tag: string; rows: any[]; bal: number | null; pos: number | null; auto: boolean };
 export function dailyText(day: string, parts: DayPart[]) {
-  const out = [`📊 어제(${day.slice(5).replace('-', '/')}) 성적`];
-  for (const p of parts) {
-    out.push(`[${p.tag}] ${dayLine(p.rows)}`);
+  // 모의·실전을 따로 한 통씩(같은 모양: 제목 · 거래 줄 · 잔고 줄)
+  return parts.map((p) => {
     const st = p.bal === null && p.pos === null ? ['잔고·포지션 확인 못 함'] : [`잔고 ${p.bal === null ? '확인 못 함' : `${fmtN(p.bal)} USDT`}`, `열린 포지션 ${p.pos === null ? '?' : p.pos}개`];
-    out.push([...st, `오토 ${p.auto ? '켜짐' : '꺼짐'}`].join(' · '));
-  }
-  return out.join('\n');
+    return [`📊 [${p.tag}] 어제(${day.slice(5).replace('-', '/')}) 성적`, dayLine(p.rows), [...st, `오토 ${p.auto ? '켜짐' : '꺼짐'}`].join(' · ')].join('\n');
+  });
 }
 export async function dailySummary(uid: string, n: any, st: any, run: any, M: any, now = Date.now()) {
   const today = kstDay(now);
@@ -317,7 +316,7 @@ export async function dailySummary(uid: string, n: any, st: any, run: any, M: an
     }
     parts.push({ tag: '실전', rows: lr, bal, pos, auto: !!(run && run.on && run.env === 'live') });
   }
-  await tgSend(n, dailyText(kstDay(ystart), parts));
+  for (const t of dailyText(kstDay(ystart), parts)) await tgSend(n, t); // 모의 먼저, 실전은 따로 한 통
   await putNotify(uid, { last_daily: today });
   return true;
 }

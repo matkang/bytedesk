@@ -362,18 +362,20 @@ ok('BK4 새로 걸린 브레이크는 다시 알림(모의 표시)', TG.length =
   const runL = { on: true, env: 'live', runner: 'server' };
   const n0 = TG.length;
   const sent = await live.dailySummary('dy', await core.getNotify('dy'), stP, runL, M, now);
-  const want = ['📊 어제(12/06) 성적', '[모의] 거래 2회 · 승 1 패 1 (50%) · 손익 +400.00 USDT', '잔고 13,946.81 USDT · 열린 포지션 0개 · 오토 꺼짐',
-    '[실전] 거래 3회 · 승 2 패 1 (67%) · 손익 +2.30 USDT', '잔고 1,234.50 USDT · 열린 포지션 2개 · 오토 켜짐'].join('\n');
-  ok('DY1 모의·실전 같은 모양(실전도 잔고·열린 포지션·오토)', sent === true && TG.length === n0 + 1 && TG[TG.length - 1] === want, String(TG[TG.length - 1]));
-  ok('DY2 같은 날은 한 번만', (await live.dailySummary('dy', await core.getNotify('dy'), stP, runL, M, now + 600e3)) === false && TG.length === n0 + 1);
-  ok('DY3 9시 전엔 안 보냄', (await live.dailySummary('dy', { ...(await core.getNotify('dy')), last_daily: null }, stP, runL, M, Date.parse('2026-12-07T08:30:00+09:00'))) === false && TG.length === n0 + 1);
+  const wantP = ['📊 [모의] 어제(12/06) 성적', '거래 2회 · 승 1 패 1 (50%) · 손익 +400.00 USDT', '잔고 13,946.81 USDT · 열린 포지션 0개 · 오토 꺼짐'].join('\n');
+  const wantL = ['📊 [실전] 어제(12/06) 성적', '거래 3회 · 승 2 패 1 (67%) · 손익 +2.30 USDT', '잔고 1,234.50 USDT · 열린 포지션 2개 · 오토 켜짐'].join('\n');
+  ok('DY1 모의·실전 따로 두 통 · 같은 모양(실전도 잔고·열린 포지션·오토)', sent === true && TG.length === n0 + 2 && TG[n0] === wantP && TG[n0 + 1] === wantL, TG.slice(n0).join(' || '));
+  ok('DY2 같은 날은 한 번만', (await live.dailySummary('dy', await core.getNotify('dy'), stP, runL, M, now + 600e3)) === false && TG.length === n0 + 2);
+  ok('DY3 9시 전엔 안 보냄', (await live.dailySummary('dy', { ...(await core.getNotify('dy')), last_daily: null }, stP, runL, M, Date.parse('2026-12-07T08:30:00+09:00'))) === false && TG.length === n0 + 2);
   DB.notify.push({ user_id: 'dy2', tg_token: 'tok', tg_chat: 'chat', sent: [] });
+  const n4 = TG.length;
   await live.dailySummary('dy2', await core.getNotify('dy2'), { balance: 10000, pos: { BTCUSDT: {} } }, { on: true, env: 'paper' }, M, now);
-  ok('DY4 실전 안 쓰면 모의만(오토 켜짐)', TG[TG.length - 1] === '📊 어제(12/06) 성적\n[모의] 거래 0회 · 손익 +0.00 USDT\n잔고 10,000.00 USDT · 열린 포지션 1개 · 오토 켜짐', String(TG[TG.length - 1]));
+  ok('DY4 실전 안 쓰면 모의 한 통만(오토 켜짐)', TG.length === n4 + 1 && TG[n4] === '📊 [모의] 어제(12/06) 성적\n거래 0회 · 손익 +0.00 USDT\n잔고 10,000.00 USDT · 열린 포지션 1개 · 오토 켜짐', TG.slice(n4).join(' || '));
   DB.notify.push({ user_id: 'dy3', tg_token: 'tok', tg_chat: 'chat', sent: [] });
   DB.trades.push({ user_id: 'dy3', mode: 'live', sym: 'BTCUSDT', at: yAt, pnl: -2 });
+  const n5 = TG.length;
   await live.dailySummary('dy3', await core.getNotify('dy3'), { balance: 10000, pos: {} }, { on: false, env: 'live' }, M, now);
-  ok('DY5 서버에 실전 키 없이 실전 거래만 있으면 실전 칸은 잔고 대신 안내', TG[TG.length - 1] === '📊 어제(12/06) 성적\n[모의] 거래 0회 · 손익 +0.00 USDT\n잔고 10,000.00 USDT · 열린 포지션 0개 · 오토 꺼짐\n[실전] 거래 1회 · 승 0 패 1 (0%) · 손익 -2.00 USDT\n잔고·포지션 확인 못 함 · 오토 꺼짐', String(TG[TG.length - 1]));
+  ok('DY5 서버에 실전 키 없이 실전 거래만 있으면 실전 통은 잔고 대신 안내', TG.length === n5 + 2 && TG[n5 + 1] === '📊 [실전] 어제(12/06) 성적\n거래 1회 · 승 0 패 1 (0%) · 손익 -2.00 USDT\n잔고·포지션 확인 못 함 · 오토 꺼짐', TG.slice(n5).join(' || '));
   BB.pos = savedPos;
 }
 console.log(`\n총 ${pass + fail}개 중 통과 ${pass}개`);
