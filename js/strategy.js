@@ -19,7 +19,7 @@ export const DEFAULTS = Object.freeze({
     maxSymbols: 5,   // 코인 5개 다(백테스트도 5개를 같은 잔고로 같이 돌림)
     lev: 20,          // 배율
     firstPct: 10,     // 1차 진입 증거금 = 사용 가능 잔고의 %
-    tpPct: 10,        // 익절 = 증거금 대비 수익률(ROE) %
+    tpPct: 50,        // 익절 = 증거금 대비 수익률(ROE) % (3.6.2~ 기본 50 · 평단 기준)
     slPct: 0,         // 손절 = 증거금 대비 손실률(ROE) %, 0 = 안 씀(아래 '자동 손절'만)
     maxTrades: 20,    // 이번 실행에서 최대 몇 번 매매
     hours: 12,        // 몇 시간 동안 돌릴지
