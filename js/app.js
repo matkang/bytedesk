@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.4.9';
+const VERSION = '3.4.10';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -572,6 +572,12 @@ function hScrollable(el) {
 
 // ── 상단 띠 ───────────────────────────────────────────────────
 // 화면 맨 위: 오토 실행 중 표시(어느 화면에서든)
+// 오토를 켠 뒤 지난 시간: '2시간 13분째' · 1시간 안 되면 '13분째' · 하루 넘으면 '1일 3시간째'
+function runForTxt(r) {
+  const ms = Math.max(0, Date.now() - (Number(r && r.startedAt) || Date.now()));
+  const d = Math.floor(ms / 86400e3); const h = Math.floor((ms % 86400e3) / 3600e3); const m = Math.floor((ms % 3600e3) / 60e3);
+  return d ? `${d}일 ${h}시간째` : h ? `${h}시간 ${m}분째` : `${m}분째`;
+}
 let autobarHtml = '';
 function renderAutoBar() {
   const el = $('#autobar');
@@ -585,7 +591,7 @@ function renderAutoBar() {
     const leftTxt = r.until > 0 ? `${Math.floor(left / 3600e3)}:${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, '0')} 남음` : '끄기 전까지 계속';
     const open = Object.keys(r.trades || {}).length;
     const who = r.runner === 'server' || (!live && cloud.enabled()) ? '☁서버' : r.device && r.device !== DEVICE_ID ? (r.deviceName || '다른 기기') : '이 기기';
-    html = `<i class="ab-dot"></i><span class="ab-t">오토 실행 중 · ${live ? '실전' : '모의'} · ${who} · 오늘 ${r.day === engine.kstDay() ? r.count + open : open}/${r.maxTrades}회 · ${leftTxt}</span>`;
+    html = `<i class="ab-dot"></i><span class="ab-t">오토 실행 중 · ${runForTxt(r)} · ${live ? '실전' : '모의'} · ${who} · 오늘 ${r.day === engine.kstDay() ? r.count + open : open}/${r.maxTrades}회 · ${leftTxt}</span>`;
   }
   if (html === autobarHtml && el.hidden === !html) return;
   autobarHtml = html;
@@ -1052,12 +1058,12 @@ function renderPos() {
     </div>
     <div class="lbl">익절 다시 걸기 (평단 기준 수익률)</div>
     <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="tp" data-v="${v}"${v <= lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="tp" data-v="0">없앰</button></div>
+    <div class="lbl">손절 다시 걸기 (평단 기준 손실률)</div>
+    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="slr" data-v="${v}"${v <= -lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="slr" data-v="0">없앰</button></div>
     <div class="lbl">추가 진입 (사용 가능 잔고의)</div>
     <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="add" data-v="${v}">${v}%</button>`).join('')}</div>
     <div class="lbl">닫기</div>
     <div class="chips">${PCTS.slice(0, -1).map((v) => `<button type="button" class="chip" data-act="close" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip danger" data-act="close" data-v="100">전부 닫기</button></div>
-    <div class="lbl">손절 다시 걸기 (평단 기준 손실률)</div>
-    <div class="chips">${PCTS.map((v) => `<button type="button" class="chip" data-act="slr" data-v="${v}"${v <= -lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="slr" data-v="0">없앰</button></div>
     <div class="lbl">손절가 직접</div>
     <div class="row2"><input id="slin" inputmode="decimal" placeholder="${p.sl ? fmtPrice(p.sl) : '가격 입력'}"><button type="button" class="btn" data-act="sl">손절 걸기</button></div>
   </section>`;
@@ -1114,7 +1120,7 @@ function renderAuto() {
     const elsewhere = S.run.env === 'live' && S.run.runner !== 'server' && S.run.device && S.run.device !== DEVICE_ID && Date.now() - (S.run.hb || 0) <= 180e3;
     body = `<p class="st on">⚡ 오토 모드 중 — ${S.run.symbols.map(short).join('·')} · ${TF_NAME[a.tf || '5']}</p>
       ${elsewhere ? `<p class="dim small">📱 ${esc(S.run.deviceName || '다른 기기')}에서 돌리는 중 — 이 기기는 보기만 해요. 그 기기가 3분 넘게 꺼져 있으면 이 기기가 이어받아요(이 앱이 켜져 있을 때).</p>` : S.run.env === 'live' && S.run.runner !== 'server' ? `<p class="dim small">📱 실전 오토는 이 기기가 돌려요 — 앱을 꺼 두면 멈춰 있다가, 다른 기기가 켜져 있으면 그 기기가 이어받아요.</p>${cloud.enabled() ? '' : `<p class="warn" id="dup-warn">${DUP_WARN}</p>`}` : ''}
-      <p class="dim">오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + ownN}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${ownN}${trades.length > ownN ? ` · 이어받음 ${trades.length - ownN}` : ''}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
+      <p class="dim">${runForTxt(S.run)} 실행 중 · 오늘 ${(S.run.day === engine.kstDay() ? S.run.count : 0) + ownN}/${S.run.maxTrades}회(끝남 ${S.run.day === engine.kstDay() ? S.run.count : 0} · 진행 ${ownN}${trades.length > ownN ? ` · 이어받음 ${trades.length - ownN}` : ''}) · 횟수는 매일 0시에 새로 · ${S.run.until > 0 ? `남은 시간 ${Math.floor(left / 3600e3)}시간 ${Math.floor((left % 3600e3) / 60e3)}분` : '끄기 전까지 계속'}${pro ? ' · 프로 모드' : ''}</p>
       ${S.run.pauseUntil && S.run.pauseUntil > Date.now() ? `<p class="warn" id="brake-on">⏸ 손실 브레이크 — 한국 시간 ${new Date(S.run.pauseUntil + 9 * 3600e3).toISOString().slice(11, 16)}까지 새 진입을 쉬어요(열린 포지션 관리는 계속)</p>
       <button type="button" class="btn ghost" data-act="brakeoff" id="brake-off">손실 브레이크 풀기</button>` : ''}
       <p class="dim">${autoSummary(a)}</p>

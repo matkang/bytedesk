@@ -73,7 +73,7 @@ with sync_playwright() as pw:
     m, ctx, pg, errs = setup(b, {'auto': {'source': 'rule', 'maxTrades': 10, 'follow': 'off'}})
     start_auto(pg); pg.wait_for_timeout(800)
     ab = txt(pg, '#autobar')
-    check('R14 모의 오토도 맨 위 표시', '오토 실행 중 · 모의' in ab and pg.get_attribute('#autobar', 'class') == '', ab)
+    check('R14 모의 오토도 맨 위 표시', '오토 실행 중' in ab and '분째 · 모의' in ab and pg.get_attribute('#autobar', 'class') == '', ab)
     pg.query_selector('#autobar').screenshot(path=__import__('os').path.join(__import__('tempfile').gettempdir(), 'autobar.png'))
     b.close()
 srv.shutdown()
