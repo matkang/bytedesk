@@ -1,6 +1,6 @@
 // 회의 진입 백테스트(backtest.simulate office 옵션) 단위 시험 — node obt_unit.mjs
 import * as bt from '../js/backtest.js';
-import { officeOpt, officeVariants, officeEvery, downloadSeries } from '../js/officebt.js';
+import { officeOpt, officeVariants, officeEvery, downloadSeries, officeGrid, pickBest } from '../js/officebt.js';
 import { DEFAULTS } from '../js/strategy.js';
 
 let n = 0, ok = 0;
@@ -67,4 +67,12 @@ const pages = [[{ t: 5 }, { t: 6 }], [{ t: 3 }, { t: 4 }], [{ t: 1 }, { t: 2 }]]
 let k = 0;
 const ser = await downloadSeries(async () => pages[k++] || [], 2, 10);
 check('U19 기록 거꾸로 이어 받기', JSON.stringify(ser.map((x) => x.t)) === '[2,3,4,5,6]', JSON.stringify(ser));
+const g = officeGrid({ ...cfg, addMax: 2 });
+check('U20 회의 설정 찾기 72가지 · 겹치지 않음 · 추가 매수는 지금 값', g.length === 72 && new Set(g.map((x) => x.name)).size === 72 && g.some((x) => x.set.addMax === 2) && g.every((x) => x.cfg.lev === cfg.lev));
+const fake = [[5, 30], [9, 40], [1, 80], [7, 35], [3, 20], [2, 10], [8, 30], [6, 30], [4, 30], [0, 20]].map(([ret, rate], i) => ({ name: `s${i}`, r: { ret, rate } }));
+const pb = pickBest(fake, 3);
+check('U21 수익률 위 3개 + 승률 1등', pb.map((x) => x.name).join() === 's1,s6,s3,s2', pb.map((x) => x.name).join());
+// 실제처럼: 판정 몇 개로 72가지 다 돌아감
+const gr = officeGrid(cfg).map((x) => ({ ...x, r: run(bars({ 20: { h: 102.5 } }), V({ 10: L(70), 11: L(70) }), x.cfg) }));
+check('U22 72가지 다 계산(확신 75%↑는 진입 없음)', gr.every((x) => x.set.officeMinConf === 75 ? x.r.n === 0 : x.r.n === 1));
 console.log(`총 ${n}개 중 통과 ${ok}개`);

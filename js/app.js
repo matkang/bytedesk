@@ -1923,8 +1923,8 @@ const RENDER = {
       <p class="dim small">계산은 보수적으로 해요: 한 봉 안에서 익절·손절이 둘 다 닿으면 1분봉으로 실제 순서 확인(같은 1분 안이면 손절로) · 수수료 0.055% 양쪽 · 실제 펀딩비 기록 · 청산 = 증거금 전부 잃음.</p>
       <div class="row2"><button type="button" class="btn primary" data-act="btrun" ${B.busy ? 'disabled' : ''}>백테스트 실행</button><button type="button" class="btn" data-act="btcmp" ${B.busy ? 'disabled' : ''}>설정 10가지 비교</button></div>
       <button type="button" class="btn primary big" data-act="btrules" ${B.busy ? 'disabled' : ''}>진입 규칙 7가지 비교</button>
-      <button type="button" class="btn primary big" data-act="btoffice" ${B.busy ? 'disabled' : ''}>🏢 회의 진입 백테스트</button>
-      <p class="dim small">회의 진입 백테스트: 오토가 회의로 진입하는 걸 과거 차트로 다시 해 봐요 — 회의 주기마다 그때까지의 봉·OI·롱숏 비율·공포탐욕으로 회의 판정을 열고, 지금 오토 설정(확신도 기준·연속 판정·BTC 흐름·회의 추가 매수·익절 거리)대로 진입해요. 판정 손절·목표에서 닫아요. 5분봉 기준이고 최대 6개월(판정을 하나하나 다시 해서 1개월에 1분쯤 걸려요). 과거 뉴스는 없어서 '뉴스 반영'은 빼요. 진입 기준을 바꾼 설정 몇 가지도 같이 비교해요.</p>
+      <div class="row2"><button type="button" class="btn primary" data-act="btoffice" ${B.busy ? 'disabled' : ''}>🏢 회의 진입 백테스트</button><button type="button" class="btn" data-act="btofind" ${B.busy ? 'disabled' : ''}>🔍 회의 설정 72가지 찾기</button></div>
+      <p class="dim small">회의 진입 백테스트: 오토가 회의로 진입하는 걸 과거 차트로 다시 해 봐요 — 회의 주기마다 그때까지의 봉·OI·롱숏 비율·공포탐욕으로 회의 판정을 열고, 지금 오토 설정(확신도 기준·연속 판정·BTC 흐름·회의 추가 매수·익절 거리)대로 진입해요. 판정 손절·목표에서 닫아요. '회의 설정 찾기'는 확신도(65·70·75%) · 연속 판정(1·2번) · 익절 거리(1.5·2·3배) · 추가 매수(끔·켬) · BTC 흐름(따라·안 봄)을 섞은 72가지를 다 돌려 수익률 좋은 순으로 보여 줘요(승률 1등도 같이). 5분봉 기준이고 최대 6개월(판정을 하나하나 다시 해서 1개월에 1분쯤 걸려요). 과거 뉴스는 없어서 '뉴스 반영'은 빼요. 진입 기준을 바꾼 설정 몇 가지도 같이 비교해요.</p>
       <p class="dim small">진입 규칙 비교: 같은 조건(10배 · 물타기 없음 · 변동성(ATR)에 맞춘 손절·익절 · 한 번 손절에 잔고 1%만 잃게)에서 진입 규칙만 바꿔 봐요 — RSI+밴드, +1시간 추세, 돌파 20봉/55봉, 눌림목.</p>
       <p class="dim" id="bt-prog">${esc(B.prog || '')}</p></section>
       <div id="bt-out"></div>`;
@@ -1937,10 +1937,10 @@ const RENDER = {
       if (t.dataset.bsym) { const c = t.dataset.bsym; B.syms = B.syms.includes(c) ? B.syms.filter((x) => x !== c) : [...B.syms, c]; t.classList.toggle('on', B.syms.includes(c)); return; }
       if (t.dataset.bv !== undefined) { B.view = { ...B.view, pick: Number(t.dataset.bv) }; renderBtOut(); const d = document.getElementById('bt-detail'); if (d && d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth' }); return; }
       if (t.dataset.bapply !== undefined) { await applyVariant(Number(t.dataset.bapply)); return; }
-      if (['btrun', 'btcmp', 'btrules', 'btoffice'].includes(t.dataset.act)) {
+      if (['btrun', 'btcmp', 'btrules', 'btoffice', 'btofind'].includes(t.dataset.act)) {
         if (!B.syms.length) { toast('코인을 하나 이상 고르세요', true); return; }
         B.start = Math.max(100, Number($('#bt-start').value) || 10000);
-        if (t.dataset.act === 'btoffice') { await runOfficeBacktest(); return; }
+        if (t.dataset.act === 'btoffice' || t.dataset.act === 'btofind') { await runOfficeBacktest(t.dataset.act === 'btofind'); return; }
         await runBacktest({ btrun: 'one', btcmp: 'settings', btrules: 'rules' }[t.dataset.act]);
       }
     };
@@ -2496,7 +2496,7 @@ async function btFng(days) {
     return (j.data || []).map((x) => ({ t: Number(x.timestamp) * 1000, value: Number(x.value), label: x.value_classification })).filter((x) => x.t > 0).sort((a, b) => a.t - b.t);
   } catch { return null; } // 못 받으면 공포·탐욕 빼고 판정
 }
-async function runOfficeBacktest() {
+async function runOfficeBacktest(search = false) {
   const B = btUi;
   B.busy = true; B.view = null; RENDER.backtest();
   try {
@@ -2524,9 +2524,19 @@ async function runOfficeBacktest() {
     const t0 = Date.now();
     const v = await obt.officeVerdicts(raw, base, { from: fromT, btc15, fng, pause: tick0,
       onProg: (f) => { const el = (Date.now() - t0) / 1000; btProg(`회의 판정 다시 여는 중 ${Math.round(f * 100)}%${f > 0.05 ? ` · 남은 시간 약 ${Math.max(1, Math.round((el / f - el) / 60 * 10) / 10)}분` : ''}`); } });
-    const list = obt.officeVariants(base);
+    let list = obt.officeVariants(base);
     const runs = [];
     const fine = await btFine(Object.keys(data), '5');
+    if (search) {
+      // 72가지를 먼저 빠르게(한 봉 겹침은 손절로 봄) → 좋은 것만 아래에서 1분봉까지 확인해 다시 계산
+      const grid = obt.officeGrid(base);
+      const quick = [];
+      for (const [i, x] of grid.entries()) {
+        if (i % 4 === 0) { btProg(`회의 설정 찾는 중 ${i + 1}/${grid.length}`); await tick0(); }
+        quick.push({ ...x, r: bt.simulate(data, x.cfg, pro, { start: B.start, tf: '5', fine, from: fromT, office: obt.officeOpt(x.cfg, pro, v) }) });
+      }
+      list = [list[0], ...obt.pickBest(quick)];
+    }
     for (const [i, x] of list.entries()) {
       btProg(`시뮬레이션 ${i + 1}/${list.length} — ${x.name}`); await tick0();
       const opt = { start: B.start, tf: '5', fine, from: fromT, office: obt.officeOpt(x.cfg, pro, v) };
@@ -2539,9 +2549,9 @@ async function runOfficeBacktest() {
     }
     const all = Object.values(data).map((d) => d.bars);
     const to = Math.max(...all.map((b) => b[b.length - 1].t));
-    B.view = { runs, pick: 0, tf: '5', days, syms: Object.keys(data), from: fromT, to, office: true, every: obt.officeEvery(base) };
+    B.view = { runs, pick: search && runs.length > 1 ? 1 : 0, tf: '5', days, syms: Object.keys(data), from: fromT, to, office: true, search, every: obt.officeEvery(base) };
     const n = Object.values(v).reduce((a, arr) => a + arr.filter((y) => y !== undefined).length, 0);
-    btProg(`끝 — ${new Date(fromT).toLocaleDateString('ko-KR')} ~ ${new Date(to).toLocaleDateString('ko-KR')} · ${Object.keys(data).map(short).join('·')} · 회의 ${n.toLocaleString()}번 다시 열어 봄${fng ? '' : ' · 공포·탐욕 기록은 못 받아 빼고'}`);
+    btProg(`끝 — ${new Date(fromT).toLocaleDateString('ko-KR')} ~ ${new Date(to).toLocaleDateString('ko-KR')} · ${Object.keys(data).map(short).join('·')} · 회의 ${n.toLocaleString()}번 다시 열어 봄${search ? ' · 설정 72가지 비교' : ''}${fng ? '' : ' · 공포·탐욕 기록은 못 받아 빼고'}`);
   } catch (e) {
     btProg(`실패: ${bybit.explain(e)}`);
     toast(bybit.explain(e), true);
@@ -2560,10 +2570,12 @@ function renderBtOut() {
   let html = '';
   if (V.runs.length > 1) {
     const best = V.runs.reduce((bi, x, i) => (x.r.ret > V.runs[bi].r.ret ? i : bi), 0);
+    const bestRate = V.runs.reduce((bi, x, i) => (x.r.rate > V.runs[bi].r.rate ? i : bi), 0);
     html += `<section class="card"><div class="card-h"><b>설정 비교</b><span class="dim">줄을 누르면 자세히</span></div>
       <table class="bt-cmp"><thead><tr><th>설정</th><th>수익률</th><th>승률</th><th>낙폭</th><th>거래</th><th>청산</th></tr></thead><tbody>
-      ${V.runs.map((x, i) => `<tr data-bv="${i}" class="${i === V.pick ? 'sel' : ''}"><td>${i === best ? '🏆 ' : ''}${esc(x.name)}<small class="bt-half">앞 <i class="${x.r.halves[0].ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.halves[0].ret)}</i> · 뒤 <i class="${x.r.halves[1].ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.halves[1].ret)}</i>${x.r.halves[0].ret > 0 && x.r.halves[1].ret > 0 ? ' ✅' : ''}</small></td><td class="${x.r.ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.ret)}</td><td>${x.r.rate.toFixed(0)}%</td><td class="down">-${(x.r.mdd * 100).toFixed(0)}%</td><td>${x.r.n}</td><td>${x.r.liqs}</td></tr>`).join('')}
+      ${V.runs.map((x, i) => `<tr data-bv="${i}" class="${i === V.pick ? 'sel' : ''}"><td>${i === best ? '🏆 ' : ''}${V.office && i === bestRate ? '🎯 ' : ''}${esc(x.name)}<small class="bt-half">앞 <i class="${x.r.halves[0].ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.halves[0].ret)}</i> · 뒤 <i class="${x.r.halves[1].ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.halves[1].ret)}</i>${x.r.halves[0].ret > 0 && x.r.halves[1].ret > 0 ? ' ✅' : ''}</small></td><td class="${x.r.ret >= 0 ? 'up' : 'down'}">${pctBig(x.r.ret)}</td><td>${x.r.rate.toFixed(0)}%</td><td class="down">-${(x.r.mdd * 100).toFixed(0)}%</td><td>${x.r.n}</td><td>${x.r.liqs}</td></tr>`).join('')}
       </tbody></table>
+      ${V.office ? `<p class="dim small">🏆 = 수익률 1등 · 🎯 = 승률 1등${V.search ? ' · 72가지 중 수익률 좋은 8개 + 승률 1등(맨 위는 지금 설정)' : ''}. 회의 판정은 같고 진입·청산 기준만 바꿔 본 거예요.</p>` : ''}
       <p class="dim small">앞·뒤 = 기간을 반으로 나눈 앞 절반·뒤 절반 수익률. ✅ = 두 구간 다 플러스(운이 아닐 가능성이 큼).</p>
       <p class="dim small">낙폭 = 최대 낙폭, 가장 높았던 자산에서 가장 많이 떨어졌던 폭. 수익률이 비슷하면 낙폭이 작은 쪽이 더 안전해요.</p></section>`;
   }

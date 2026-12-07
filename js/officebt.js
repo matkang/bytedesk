@@ -114,3 +114,22 @@ export function officeOpt(cfg, pro, v) {
     addMinConf: cfg.addMinConf ?? 75, addConfirm: Math.max(1, cfg.addConfirm ?? 2), addSpeed: !!(pro && pro.addSpeed),
   };
 }
+
+// 회의 설정 찾기: 확신도 · 연속 판정 · 익절 거리 · 추가 매수 · BTC 흐름을 섞은 72가지(판정은 한 번만 계산)
+export function officeGrid(a) {
+  const addN = Number.isFinite(a.addMax) && a.addMax > 0 ? a.addMax : 3;
+  const out = [];
+  for (const mc of [65, 70, 75]) for (const oc of [1, 2]) for (const rr of [1.5, 2, 3]) for (const am of [0, addN]) for (const ba of [true, false]) {
+    const set = { officeMinConf: mc, officeConfirm: oc, officeRr: rr, addMax: am, btcAlign: ba };
+    out.push({ name: `확신 ${mc}%↑ · ${oc}번 · 익절×${rr} · 추가 ${am ? `${am}번` : '끔'} · BTC ${ba ? '따라' : '안 봄'}`, set, desc: `확신도 ${mc}% 이상 · 같은 방향 판정 ${oc}번 연속 · 익절 = 손절 거리 × ${rr} · 회의 추가 매수 ${am ? `최대 ${am}번` : '안 함'} · BTC 15분 흐름 ${ba ? '반대면 건너뜀' : '안 봄'}`, cfg: { ...a, ...set } });
+  }
+  return out;
+}
+// 찾은 결과 고르기: 수익률 위 n개 + 승률 1등(없으면 더함) — 지금 설정은 따로 맨 앞
+export function pickBest(runs, n = 8) {
+  const byRet = [...runs].sort((x, y) => y.r.ret - x.r.ret);
+  const top = byRet.slice(0, n);
+  const bestRate = [...runs].sort((x, y) => y.r.rate - x.r.rate || y.r.ret - x.r.ret)[0];
+  if (bestRate && !top.includes(bestRate)) top.push(bestRate);
+  return top;
+}

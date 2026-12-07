@@ -72,6 +72,29 @@ with sync_playwright() as pw:
     rc2 = getattr(m, 'range_calls', 0) - getattr(m, 'min_calls', 0)
     check('O13 다시 돌리면 저장한 차트로', ok and rc2 == rc, f'{rc} → {rc2}')
     check('O14 바뀐 설정이 지금 설정(익절 거리 1.5)', '손절 거리×1.5' in txt(pg, '#bt-detail') and '익절 거리 3배' in txt(pg, '.bt-cmp'))
+    # 회의 설정 72가지 찾기
+    t0 = time.time(); pg.click('[data-act=btofind]')
+    seen = ''
+    for _ in range(240):
+        p = txt(pg, '#bt-prog')
+        if '회의 설정 찾는 중' in p: seen = p; break
+        pg.wait_for_timeout(250)
+    ok = wait_done(pg)
+    rows = pg.query_selector_all('.bt-cmp tbody tr')
+    cmp = txt(pg, '.bt-cmp')
+    check('F1 72가지 찾는 진행 표시', '/72' in seen, seen)
+    check('F2 끝 · 지금 설정 + 좋은 8개 + 승률 1등(9~10줄)', ok and '72가지' in txt(pg, '#bt-prog') and 9 <= len(rows) <= 10 and '지금 설정' in rows[0].inner_text(), f'{len(rows)}줄 · {time.time() - t0:.0f}초')
+    check('F3 🏆 수익률 1등 · 🎯 승률 1등 표시', '🏆' in cmp and '🎯' in cmp and '승률 1등' in txt(pg, '#bt-out'))
+    rets = pg.evaluate("[...document.querySelectorAll('.bt-cmp tbody tr')].slice(1,9).map(r=>parseFloat(r.children[1].textContent.replace(/[^0-9.+-]/g,'')))")
+    check('F4 찾은 설정은 수익률 순', all(rets[i] >= rets[i + 1] - 0.05 for i in range(len(rets) - 1)), str(rets))
+    det = txt(pg, '#bt-detail')
+    check('F5 처음 자세히 = 1등 설정 · 쓰기 버튼', '확신' in det and '익절×' in det and pg.query_selector('[data-bapply]') is not None, det[:80])
+    nm = rows[1].inner_text()
+    pg.click('[data-bapply]'); pg.wait_for_timeout(300); pg.click('#sheet [data-r="1"]'); pg.wait_for_timeout(600)
+    a = idb(pg, 'settings')['auto']
+    import re as _re
+    mc = int(_re.search(r'확신 (\d+)', nm).group(1)); rr = float(_re.search(r'익절×([0-9.]+)', nm).group(1))
+    check('F6 1등 설정을 오토에 씀(확신도·익절 거리·BTC)', a.get('officeMinConf') == mc and float(a.get('officeRr')) == rr and a.get('btcAlign') == ('BTC 따라' in nm) and a.get('tf') == '5', json.dumps({k: a.get(k) for k in ['officeMinConf', 'officeConfirm', 'officeRr', 'addMax', 'btcAlign']}))
     # 6개월 넘게 고르면 6개월로
     pg.click('[data-bdays="365"]'); pg.wait_for_timeout(200)
     pg.click('[data-act=btoffice]'); pg.wait_for_timeout(800)

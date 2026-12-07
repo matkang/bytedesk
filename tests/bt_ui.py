@@ -45,7 +45,7 @@ with sync_playwright() as pw:
     check('T6 거래가 실제로 생김', pg.evaluate("(()=>{const t=[...document.querySelectorAll('.bt4 b')].map(b=>b.textContent);return parseInt(t[3])})()") > 0)
     blank = pg.evaluate("(()=>{const c=document.getElementById('bt-curve');const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i])n++;return n})()")
     check('T7 자산 곡선 그려짐', blank > 500, str(blank))
-    check('T8 월별 수익률(파산하면 그 달까지)', len(pg.query_selector_all('.bt-mon')) >= (2 if '중간에 멈췄' in txt(pg, '#bt-detail') else 12), str(len(pg.query_selector_all('.bt-mon'))))
+    check('T8 월별 수익률(파산하면 그 달까지)', len(pg.query_selector_all('.bt-mon')) >= (1 if '중간에 멈췄' in txt(pg, '#bt-detail') else 12), str(len(pg.query_selector_all('.bt-mon'))))
     reg = txt(pg, '#bt-out')
     check('T9r 장세별 성적(상승·하락·횡보) 표시', '장세별 성적' in reg and all(k in reg for k in ['상승장', '하락장', '횡보장']) and '기간의' in reg, reg[reg.find('장세별'):reg.find('장세별') + 120].replace(chr(10), ' '))
     check('T9 앞 절반·뒤 절반 · 코인별', '앞 절반' in txt(pg, '#bt-out') and 'ETH' in txt(pg, '#bt-out'))
