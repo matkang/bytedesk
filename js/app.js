@@ -22,7 +22,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.4.6';
+const VERSION = '3.4.7';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
@@ -1027,6 +1027,8 @@ function updateRoe() {
   el.innerHTML = `<b>${signed(lp.roe, 2)}%</b><span>${signed(lp.upl)}</span><small>증거금 대비 수익률 · 손익 단위 ${unit()} · 가격 ${signed(lp.move, 2)}%</small>`;
   const m = $('#pmark');
   if (m) m.textContent = fmtPrice(lp.mark);
+  // 이미 넘은 수익률의 익절 버튼은 흐리게(바이비트가 받지 않음)
+  document.querySelectorAll('#poscard [data-act=tp]').forEach((b) => { const v = Number(b.dataset.v); b.disabled = v > 0 && v <= lp.roe; });
 }
 
 function renderPos() {
@@ -1046,7 +1048,7 @@ function renderPos() {
       <div><small>청산가</small>${p.liq ? fmtPrice(p.liq) : '-'}</div><div></div>
     </div>
     <div class="lbl">익절 다시 걸기 (평단 기준 수익률)</div>
-    <div class="chips">${[5, 10, 20, 30].map((v) => `<button type="button" class="chip" data-act="tp" data-v="${v}">${v}%</button>`).join('')}<button type="button" class="chip" data-act="tp" data-v="0">없앰</button></div>
+    <div class="chips">${[5, 10, 20, 30, 50, 100].map((v) => `<button type="button" class="chip" data-act="tp" data-v="${v}"${v <= lp.roe ? ' disabled' : ''}>${v}%</button>`).join('')}<button type="button" class="chip" data-act="tp" data-v="0">없앰</button></div>
     <div class="lbl">추가 진입 (사용 가능 잔고의)</div>
     <div class="chips">${[10, 20, 30, 40, 50].map((v) => `<button type="button" class="chip" data-act="add" data-v="${v}">${v}%</button>`).join('')}</div>
     <div class="lbl">닫기</div>

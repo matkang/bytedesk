@@ -65,6 +65,16 @@ export async function setTpPct({ sym, tpPct }) {
   if (!p) throw new Error('포지션이 없어요');
   const inst = await S.market.instrument(sym);
   const tp = tpPct ? roundStep(tpPrice(p.avg, p.side, p.lev, tpPct), inst.tick) : 0;
+  // 바이비트는 롱 익절을 지금 가격보다 위(숏은 아래)로만 받아요 — 이미 그 수익률을 넘었으면 10001 오류라 미리 막음
+  const pxs = [Number(lastPx(sym)), Number(p.mark)].filter((v) => v > 0);
+  if (tp && pxs.length) {
+    const long = p.side === 'long';
+    const px = long ? Math.max(...pxs) : Math.min(...pxs);
+    if (long ? Number(tp) <= px : Number(tp) >= px) {
+      const roeNow = ((long ? px - p.avg : p.avg - px) / p.avg) * p.lev * 100;
+      throw new Error(`이미 수익률 ${tpPct}%를 넘었어요(지금 약 ${roeNow >= 0 ? '+' : ''}${roeNow.toFixed(1)}%). 익절은 지금 가격보다 ${long ? '위' : '아래'}로만 걸 수 있어요 — 더 큰 %를 고르거나 '닫기'로 수익을 챙기세요`);
+    }
+  }
   await S.client.setTpSl(sym, { tp });
   log('tp', sym, tp ? `${short(sym)} 익절 ${tp} (평단 대비 수익 ${tpPct}%)` : `${short(sym)} 익절 없앰`);
 }
