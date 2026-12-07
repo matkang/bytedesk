@@ -100,4 +100,16 @@ check('U31 잔잔 쉬기: ATR 0.2%면 건너뜀', runP(bars({ 20: { h: 102.5 } }
 const bePath = { 15: { h: 101.1 }, 20: { l: 98.5 } };
 const r0 = runP(bars(bePath), PV({}), {}), r1 = runP(bars(bePath), PV({}), { pullBe: true });
 check('U32 본전 지키기: 1R 뒤 되돌아오면 손절 대신 본전', r0.trades[0].exit === 99 && r1.trades[0].exit >= 100 - 1e-9 && r1.trades[0].exit <= 100.12 + 1e-9 && r1.trades[0].pnl > r0.trades[0].pnl, `${r0.trades[0].exit} / ${r1.trades[0].exit}`);
+// 3.6.9: 지금 오토가 추세 눌림 35면 '지금 설정' 줄도 추세 눌림으로 · 회의 줄은 '🏢 회의:' + 진입 방식 회의로
+{
+  const a2 = { ...cfg, rule: 'trend35', source: 'rule', firstPct: 10, lev: 10, pullWeekend: true, pullLowVol: true, pullBe: false };
+  const L = officeVariants(a2);
+  const names = L.map((x) => x.name);
+  check('U33 추세 눌림 쓰는 중: 지금 설정 = 추세 눌림으로 흉내', L[0].name === '지금 설정' && L[0].pull === true);
+  check('U34 회의 줄은 🏢 회의: + 쓰면 진입 방식 회의', L.filter((x) => !x.pull).every((x) => x.name.startsWith('🏢 회의:') && x.set.source === 'office') && names.includes('🏢 회의: 지금 회의 설정'));
+  check('U35 지금과 같은 추세 눌림 줄은 뺌(쉬기 10%·10배)', !names.includes('📈 추세 눌림 35+ 주말·잔잔 쉬기 · 10% · 10배') && names.includes('📈 추세 눌림 35+ 쉬기 + 본전 지키기 · 10% · 10배'), names.join(' / '));
+  check('U36 회의 설정 찾기도 🏢 회의: + 진입 방식 회의', officeGrid(a2).every((x) => x.name.startsWith('🏢 회의:') && x.set.source === 'office') && officeGrid(cfg).every((x) => !x.set.source));
+  const L0 = officeVariants({ ...cfg, source: 'both', rule: 'rsibb' });
+  check('U37 회의 쓰는 중이면 예전 그대로', !L0[0].pull && L0.filter((x) => !x.pull).every((x) => !x.name.startsWith('🏢') && !x.set.source));
+}
 console.log(`총 ${n}개 중 통과 ${ok}개`);

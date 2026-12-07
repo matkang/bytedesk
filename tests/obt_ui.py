@@ -123,6 +123,10 @@ with sync_playwright() as pw:
     a = idb(pg, 'settings')['auto']
     check('P5d 쉬기+본전 셋 다 켜짐', a.get('rule') == 'trend35' and a.get('pullWeekend') and a.get('pullLowVol') and a.get('pullBe'), json.dumps({k: a.get(k) for k in ['rule', 'pullWeekend', 'pullLowVol', 'pullBe']}))
     check('P5f 적용하면 쓰기 버튼이 "쓰는 중"으로 바뀜', pg.query_selector('#bt-out .btn.inuse') is not None and pg.query_selector('#bt-out [data-bapply]') is None and '쓰는 중' in txt(pg, '#bt-out'))
+    pg.click('[data-act=btoffice]'); wait_done(pg)
+    rows = pg.query_selector_all('.bt-cmp tbody tr')
+    rt = [r.inner_text() for r in rows]
+    check('P5g 추세 눌림 쓰는 중 다시 돌리면: 지금 설정 = 추세 눌림 · 회의 줄은 🏢 회의:', rt and '지금 설정' in rt[0].split(chr(10))[0] and any('🏢 회의:' in t for t in rt) and not any('쉬기 + 본전 지키기' in t for t in rt) and '추세 눌림' in txt(pg, '#bt-detail'), ' | '.join(t.split(chr(10))[0] for t in rt))
     pg.goto(URL + '#auto'); pg.wait_for_timeout(500)
     check('P5e 오토 설정 화면에 셋 다 체크', pg.is_checked('#f-pwk') and pg.is_checked('#f-plv') and pg.is_checked('#f-pbe'))
     pg.goto(URL + '#backtest'); pg.wait_for_timeout(400)

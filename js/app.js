@@ -23,7 +23,7 @@ import { createOfficeView } from './officeview.js';
 import { meeting, NEWS_W, NEWS_HRS } from './analysis.js';
 import { renderGuide } from './guide.js';
 
-const VERSION = '3.6.8';
+const VERSION = '3.6.9';
 // % 고르는 버튼: 5% + 10%~100% 10단위 전부(익절·손절·비중·추가 진입·닫기)
 const PCTS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2546,7 +2546,7 @@ async function runOfficeBacktest(search = false) {
         if (i % 4 === 0) { btProg(`회의 설정 찾는 중 ${i + 1}/${grid.length}`); await tick0(); }
         quick.push({ ...x, r: bt.simulate(data, x.cfg, pro, { start: B.start, tf: '5', fine, from: fromT, office: obt.officeOpt(x.cfg, pro, v) }) });
       }
-      list = [list[0], ...obt.pickBest(quick), ...list.filter((x) => x.pull)]; // 맨 아래에 회의 대신 '추세 눌림 35'도 같이
+      list = [list[0], ...obt.pickBest(quick), ...list.slice(1).filter((x) => x.pull)]; // 맨 아래에 회의 대신 '추세 눌림 35'도 같이
     }
     for (const [i, x] of list.entries()) {
       btProg(`시뮬레이션 ${i + 1}/${list.length} — ${x.name}`); await tick0();
@@ -2598,7 +2598,7 @@ function renderBtOut() {
   const curTf = S.settings.auto.tf || '5';
   html += `<section class="card" id="bt-detail"><div class="card-h"><b>${esc(x.name)}</b><span class="tag">${TF_NAME[V.tf]} · ${V.days >= 365 ? `${V.days / 365}년` : `${V.days / 30}개월`}</span></div>
     ${x.desc ? `<p class="dim small">${esc(x.desc)}</p>` : ''}
-    ${x.name === '지금 설정' ? `<p class="dim small">${x.office ? officeSummary(x.cfg) : autoSummary(x.cfg)}</p>` : ''}
+    ${x.name === '지금 설정' ? `<p class="dim small">${x.office && !x.pull ? officeSummary(x.cfg) : autoSummary(x.cfg)}</p>` : ''}
     ${r.broke ? '<p class="warn">잔고가 거의 0이 돼서 중간에 멈췄어요.</p>' : ''}
     <div class="stat3 bt4"><div><small>수익률</small>${pc(r.ret)}</div><div><small>승률</small><b>${r.rate.toFixed(1)}%</b></div><div><small>최대 낙폭</small><b class="down">-${(r.mdd * 100).toFixed(1)}%</b></div><div><small>거래</small><b>${r.n}회</b></div></div>
     <canvas id="bt-curve" class="bt-curve"></canvas>
@@ -2678,6 +2678,7 @@ async function applyVariant(i) {
   if (v.office) { // 회의 진입 설정만 바꿈(규칙·봉·진입 방식은 그대로)
     const lines = [`'${v.name}' — ${v.desc || ''}`];
     if (v.pull) lines.push('진입 방식을 "지표 규칙" · 진입 규칙을 "추세 눌림 35"로 바꿔요(회의 진입은 꺼져요 — 백테스트와 같게).' + (v.set.firstPct ? ` 1차 ${v.set.firstPct}% · ${v.set.lev}배로 바꿔요.` : '') + (v.set.pullWeekend ? ` 주말·잔잔할 때 쉬기${v.set.pullBe ? ' · 본전 지키기' : ''}도 켜요.` : ''));
+    else if (v.set.source === 'office') lines.push('진입 방식을 "회의 판정"으로 바꿔요(추세 눌림 35 진입은 멈춰요 — 백테스트와 같게).');
     else {
       lines.push('오토 설정의 회의 진입 값만 바꿔요(진입 방식·봉·규칙은 그대로).');
       if ((S.settings.auto.source || 'rule') === 'rule') lines.push('지금 진입 방식이 "지표 규칙"이라 회의 진입을 켜야 쓰여요.');

@@ -129,8 +129,18 @@ export function officeVariants(a) {
     { name: '추세 같은 방향만', set: { officeTrend: true }, desc: '1시간·15분 추세가 판정과 같은 방향일 때만 진입' },
     { name: '추세 + 보고서 3개↑', set: { officeTrend: true, officeAgree: 3 }, desc: '추세가 같은 방향이고 보고서 3개 이상이 같은 방향일 때만 진입' },
   ];
-  return [...list.filter((v) => v.name === '지금 설정' || Object.entries(v.set).some(([k, x]) => cur[k] !== x)).map((v) => ({ ...v, cfg: { ...a, ...v.set } })), ...pullRows(a)];
+  // 지금 오토가 '추세 눌림 35'(규칙)이면 '지금 설정' 줄도 추세 눌림으로 흉내 내고(3.6.9~ — 예전엔 회의로 흉내 내 엉뚱한 숫자),
+  //   회의 줄은 '🏢 회의:'를 붙여 회의로 바꿨을 때를 보여 줌 · 지금과 똑같은 추세 눌림 줄은 뺌
+  const pullNow = usesPull(a);
+  const office = list.filter((v) => v.name !== '지금 설정' && (pullNow || Object.entries(v.set).some(([k, x]) => cur[k] !== x)))
+    .map((v) => (pullNow ? { ...v, name: `🏢 회의: ${v.name}`, set: { ...v.set, source: 'office' } } : v)).map((v) => ({ ...v, cfg: { ...a, ...v.set } }));
+  const now = pullNow ? { name: '지금 설정', set: {}, pull: true, cfg: { ...a } } : { name: '지금 설정', set: {}, cfg: { ...a } };
+  if (pullNow) office.unshift({ name: '🏢 회의: 지금 회의 설정', set: { source: 'office' }, desc: '진입 방식을 회의 판정으로 바꾸고 지금 회의 설정 그대로', cfg: { ...a, source: 'office' } });
+  const pulls = pullRows(a).filter((v) => !(pullNow && Object.entries(v.set).every(([k, x]) => (k === 'source' ? a.source !== 'office' : a[k] === x))));
+  return [now, ...office, ...pulls];
 }
+// 지금 오토 설정이 '추세 눌림 35' 규칙으로 진입하는지(회의만 모드가 아니고 규칙이 trend35)
+export const usesPull = (a) => (a.rule || 'rsibb') === 'trend35' && (a.source || 'rule') !== 'office';
 // '추세 눌림 35'(회의 대신 진입 규칙) — 지금 1차·배율 + 작게 2가지
 export function pullRows(a) {
   const d = `회의 대신 진입 규칙 '추세 눌림 35': 1시간·15분 추세가 같은 방향인데 5분 RSI가 ${PULL.rsi} 밑(내림이면 ${100 - PULL.rsi} 위)으로 눌리면 추세 방향 · 손절 15분 ATR×${PULL.slAtr} · 익절 = 손절 거리×${PULL.rr} · 추가 매수 없음`;
@@ -162,8 +172,8 @@ export function officeGrid(a) {
   const addN = Number.isFinite(a.addMax) && a.addMax > 0 ? a.addMax : 3;
   const out = [];
   for (const mc of [65, 75]) for (const oc of [1, 2]) for (const rr of [1.5, 2, 3]) for (const am of [0, addN]) for (const [fk, fs, fd] of FILTERS) {
-    const set = { officeMinConf: mc, officeConfirm: oc, officeRr: rr, addMax: am, officeTrend: false, officeAgree: 0, ...fs };
-    out.push({ name: `확신 ${mc}%↑ · ${oc}번 · 익절×${rr} · 추가 ${am ? `${am}번` : '끔'}${fk ? ` · ${fk}` : ''}`, set, desc: `확신도 ${mc}% 이상 · 같은 방향 판정 ${oc}번 연속 · 익절 = 손절 거리 × ${rr} · 회의 추가 매수 ${am ? `최대 ${am}번` : '안 함'} · ${fd}`, cfg: { ...a, ...set } });
+    const set = { officeMinConf: mc, officeConfirm: oc, officeRr: rr, addMax: am, officeTrend: false, officeAgree: 0, ...fs, ...(usesPull(a) ? { source: 'office' } : {}) };
+    out.push({ name: `${usesPull(a) ? '🏢 회의: ' : ''}확신 ${mc}%↑ · ${oc}번 · 익절×${rr} · 추가 ${am ? `${am}번` : '끔'}${fk ? ` · ${fk}` : ''}`, set, desc: `확신도 ${mc}% 이상 · 같은 방향 판정 ${oc}번 연속 · 익절 = 손절 거리 × ${rr} · 회의 추가 매수 ${am ? `최대 ${am}번` : '안 함'} · ${fd}`, cfg: { ...a, ...set } });
   }
   return out;
 }
